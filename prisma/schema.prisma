@@ -1,0 +1,83 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  RT_RW
+}
+
+enum ProposalStatus {
+  MENUNGGU_VERIFIKASI
+  DITERIMA
+  PERLU_REVISI
+}
+
+enum AttachmentKind {
+  PROPOSAL
+  FOTO
+  PENDUKUNG
+}
+
+model User {
+  id           String     @id @default(cuid())
+  username     String     @unique
+  passwordHash String
+  role         Role       @default(RT_RW)
+  wilayah      String
+  namaKetua    String
+  noHp         String?
+  isActive     Boolean    @default(true)
+  proposals    Proposal[]
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@index([role])
+}
+
+model Proposal {
+  id               String               @id @default(cuid())
+  nomorRegister    String               @unique
+  judul            String
+  kategori         String
+  lokasi           String
+  estimasiAnggaran Float
+  deskripsi        String
+  fileName         String
+  filePath         String
+  fileMimeType     String
+  fotoName         String?
+  fotoPath         String?
+  fotoMimeType     String?
+  status           ProposalStatus       @default(MENUNGGU_VERIFIKASI)
+  catatanAdmin     String?
+  revisedAt        DateTime?
+  userId           String
+  user             User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  attachments      ProposalAttachment[]
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model ProposalAttachment {
+  id           String         @id @default(cuid())
+  proposalId   String
+  proposal     Proposal       @relation(fields: [proposalId], references: [id], onDelete: Cascade)
+  kind         AttachmentKind @default(PENDUKUNG)
+  fileName     String
+  filePath     String
+  fileMimeType String
+  fileSize     Int            @default(0)
+  createdAt    DateTime       @default(now())
+
+  @@index([proposalId])
+}
