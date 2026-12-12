@@ -43,7 +43,7 @@ export default async function AjukanUsulanPage() {
         </p>
       </div>
 
-      <ProposalForm />
+      <ProposalForm userId={session.userId} />
     </div>
   );
 }
