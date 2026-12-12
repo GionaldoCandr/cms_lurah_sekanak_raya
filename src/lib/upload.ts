@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { del, put } from "@vercel/blob";
 
 export const MAX_UPLOAD_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
 
@@ -29,6 +30,14 @@ export const ALLOWED_IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png"] as const;
 export const ALLOWED_IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/jpg", "image/png"]);
 
 const SAFE_STORED_FILENAME_REGEX = /^[a-zA-Z0-9_-]+\.(pdf|doc|docx|xls|xlsx|jpg|jpeg|png)$/i;
+
+export function isRemoteBlobUrl(value: string): boolean {
+  return value.startsWith("https://") || value.startsWith("http://");
+}
+
+export function isVercelBlobConfigured(): boolean {
+  return Boolean(process.env.BLOB_READ_WRITE_TOKEN?.trim());
+}
 
 export function getUploadDirectory(): string {
   const configuredDir = process.env.UPLOAD_DIR || "./storage/uploads";
@@ -127,7 +136,6 @@ export function validateUploadFile(
   }
 
   if (file.type && !allowedMimes.has(file.type.toLowerCase())) {
-    // Allow empty browser MIME types on some systems if extension matches, otherwise reject mismatch
     return {
       valid: false,
       error: `Tipe MIME berkas (${file.type}) tidak diizinkan.`,
@@ -158,8 +166,27 @@ export async function saveUploadedFile(
     throw new Error("Isi berkas tidak sesuai dengan format file yang dipilih.");
   }
 
-  const uploadDir = await ensureUploadDirectory();
   const uniqueName = `${prefix}_${Date.now()}_${crypto.randomUUID().slice(0, 8)}${check.ext}`;
+  const safeDisplayName = path.basename(file.name).replace(/[^\w.\-\s()]/g, "_").slice(0, 140);
+
+  // Gunakan Vercel Blob jika BLOB_READ_WRITE_TOKEN tersedia (Production Serverless)
+  if (isVercelBlobConfigured()) {
+    const blob = await put(`musrenbang/${uniqueName}`, buffer, {
+      access: "public",
+      contentType: check.mimeType,
+      addRandomSuffix: false,
+    });
+
+    return {
+      fileName: safeDisplayName || uniqueName,
+      filePath: blob.url,
+      fileMimeType: check.mimeType,
+      size: buffer.length,
+    };
+  }
+
+  // Fallback penyimpanan disk lokal untuk development / single-VPS
+  const uploadDir = await ensureUploadDirectory();
   const targetPath = path.resolve(uploadDir, uniqueName);
 
   if (!targetPath.startsWith(uploadDir + path.sep)) {
@@ -167,9 +194,6 @@ export async function saveUploadedFile(
   }
 
   await fs.writeFile(targetPath, buffer);
-
-  // Sanitize display filename while preserving original readability
-  const safeDisplayName = path.basename(file.name).replace(/[^\w.\-\s()]/g, "_").slice(0, 140);
 
   return {
     fileName: safeDisplayName || uniqueName,
@@ -191,13 +215,74 @@ export function resolveSafeUploadPath(storedFilename: string): string | null {
   return resolved;
 }
 
-export async function deleteStoredFile(storedFilename: string | null | undefined): Promise<void> {
-  if (!storedFilename) return;
-  const safePath = resolveSafeUploadPath(storedFilename);
+export async function deleteStoredFile(storedPathOrUrl: string | null | undefined): Promise<void> {
+  if (!storedPathOrUrl) return;
+
+  if (isRemoteBlobUrl(storedPathOrUrl)) {
+    if (!isVercelBlobConfigured()) return;
+    try {
+      await del(storedPathOrUrl);
+    } catch {
+      // Ignore cleanup error for remote blob
+    }
+    return;
+  }
+
+  const safePath = resolveSafeUploadPath(storedPathOrUrl);
   if (!safePath) return;
   try {
     await fs.unlink(safePath);
   } catch {
     // Ignore missing file on cleanup
   }
+}
+
+export function createSeedFallbackPdf(title: string, nomorRegister: string): Buffer {
+  const safeText = (str: string) => str.replace(/[()\\]/g, "");
+  const streamContent = [
+    "BT",
+    "/F1 14 Tf",
+    "50 760 Td",
+    "(PEMERINTAH KOTA BATAM - KELURAHAN SEKANAK RAYA) Tj",
+    "0 -24 Td",
+    "/F1 11 Tf",
+    `(DOKUMEN USULAN E-MUSRENBANG : ${safeText(nomorRegister)}) Tj`,
+    "0 -20 Td",
+    `(JUDUL : ${safeText(title)}) Tj`,
+    "0 -28 Td",
+    "(Dokumen lampiran contoh E-Musrenbang Kelurahan Sekanak Raya.) Tj",
+    "ET",
+  ].join("\n");
+
+  const objects: string[] = [
+    "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+    "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+    "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n",
+    `4 0 obj\n<< /Length ${Buffer.byteLength(streamContent, "utf8")} >>\nstream\n${streamContent}\nendstream\nendobj\n`,
+    "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+  ];
+
+  let pdf = "%PDF-1.4\n";
+  const offsets: number[] = [0];
+  for (const obj of objects) {
+    offsets.push(Buffer.byteLength(pdf, "utf8"));
+    pdf += obj;
+  }
+
+  const xrefPos = Buffer.byteLength(pdf, "utf8");
+  pdf += `xref\n0 ${objects.length + 1}\n`;
+  pdf += "0000000000 65535 f \n";
+  for (let i = 1; i < offsets.length; i++) {
+    pdf += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+
+  return Buffer.from(pdf, "utf8");
+}
+
+export function createSeedFallbackPng(): Buffer {
+  return Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "base64"
+  );
 }

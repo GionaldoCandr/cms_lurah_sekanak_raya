@@ -17,7 +17,11 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import type { ProposalStatusType } from "@/lib/constants";
-import { formatRupiah, formatTanggalIndonesia } from "@/lib/format";
+import {
+  formatRupiah,
+  formatTanggalIndonesia,
+  getProposalFileHref,
+} from "@/lib/format";
 import { Modal } from "@/components/ui/Modal";
 import { StatusBadge } from "./StatusBadge";
 
@@ -195,7 +199,7 @@ export function ProposalHistoryTable({
                 {/* Lampiran File (Full width on mobile) */}
                 <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 pt-0.5">
                   <a
-                    href={`/api/files/${encodeURIComponent(item.filePath)}`}
+                    href={getProposalFileHref(item.filePath, "download")}
                     className="inline-flex items-center justify-between sm:justify-start gap-2 min-h-[40px] w-full sm:w-auto text-xs text-gov-800 bg-gov-50 hover:bg-gov-100 px-3 py-1.5 rounded-xl border border-gov-100 font-medium transition"
                   >
                     <span className="flex items-center gap-1.5 min-w-0">
@@ -209,7 +213,7 @@ export function ProposalHistoryTable({
 
                   {item.fotoPath && item.fotoName && (
                     <a
-                      href={`/api/files/${encodeURIComponent(item.fotoPath)}?mode=preview`}
+                      href={getProposalFileHref(item.fotoPath, "preview")}
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex items-center justify-between sm:justify-start gap-2 min-h-[40px] w-full sm:w-auto text-xs text-slate-700 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-xl border border-slate-200 font-medium transition"
@@ -369,7 +373,7 @@ export function ProposalHistoryTable({
                     {(att.fileMimeType === "application/pdf" ||
                       att.fileMimeType.startsWith("image/")) && (
                       <a
-                        href={`/api/files/${encodeURIComponent(att.filePath)}?mode=preview`}
+                        href={getProposalFileHref(att.filePath, "preview")}
                         target="_blank"
                         rel="noreferrer"
                         className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold"
@@ -378,7 +382,7 @@ export function ProposalHistoryTable({
                       </a>
                     )}
                     <a
-                      href={`/api/files/${encodeURIComponent(att.filePath)}`}
+                      href={getProposalFileHref(att.filePath, "download")}
                       className="px-2.5 py-1.5 rounded-lg bg-gov-900 hover:bg-gov-800 text-white text-xs font-semibold"
                     >
                       Unduh
@@ -497,7 +501,7 @@ export function ProposalHistoryTable({
 
             <div className="flex flex-col sm:flex-row justify-end gap-2 pt-2">
               <a
-                href={`/api/files/${encodeURIComponent(selectedProof.filePath)}`}
+                href={getProposalFileHref(selectedProof.filePath, "download")}
                 className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 rounded-xl bg-gov-900 hover:bg-gov-800 text-white text-xs font-bold w-full sm:w-auto"
               >
                 <FileDown className="w-4 h-4 text-amber-400" />

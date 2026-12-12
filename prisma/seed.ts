@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import bcrypt from "bcryptjs";
+import { put } from "@vercel/blob";
 import { AttachmentKind, PrismaClient, ProposalStatus, Role } from "@prisma/client";
 
 const prisma = new PrismaClient();
@@ -246,12 +247,33 @@ async function main() {
       item.nomorRegister,
       owner.wilayah
     );
-    await fs.writeFile(path.join(uploadDir, item.filePath), pdfBytes);
 
     const fotoName = `Foto_Lokasi_${item.username.replace(".", "")}_${item.nomorRegister.slice(-3)}.png`;
-    const fotoPath = `seed_foto_${item.nomorRegister.toLowerCase().replace(/-/g, "_")}.png`;
+    const fotoLocalName = `seed_foto_${item.nomorRegister.toLowerCase().replace(/-/g, "_")}.png`;
     const pngBytes = createValidDummyPng();
-    await fs.writeFile(path.join(uploadDir, fotoPath), pngBytes);
+
+    let storedFilePath = item.filePath;
+    let storedFotoPath = fotoLocalName;
+
+    if (process.env.BLOB_READ_WRITE_TOKEN) {
+      const uploadedPdf = await put(`musrenbang/${item.filePath}`, pdfBytes, {
+        access: "public",
+        contentType: "application/pdf",
+        addRandomSuffix: false,
+        allowOverwrite: true,
+      });
+      const uploadedPng = await put(`musrenbang/${fotoLocalName}`, pngBytes, {
+        access: "public",
+        contentType: "image/png",
+        addRandomSuffix: false,
+        allowOverwrite: true,
+      });
+      storedFilePath = uploadedPdf.url;
+      storedFotoPath = uploadedPng.url;
+    } else {
+      await fs.writeFile(path.join(uploadDir, item.filePath), pdfBytes);
+      await fs.writeFile(path.join(uploadDir, fotoLocalName), pngBytes);
+    }
 
     const savedProposal = await prisma.proposal.upsert({
       where: { nomorRegister: item.nomorRegister },
@@ -262,10 +284,10 @@ async function main() {
         estimasiAnggaran: item.estimasiAnggaran,
         deskripsi: item.deskripsi,
         fileName: item.fileName,
-        filePath: item.filePath,
+        filePath: storedFilePath,
         fileMimeType: "application/pdf",
         fotoName,
-        fotoPath,
+        fotoPath: storedFotoPath,
         fotoMimeType: "image/png",
         status: item.status,
         catatanAdmin: item.catatanAdmin,
@@ -279,10 +301,10 @@ async function main() {
         estimasiAnggaran: item.estimasiAnggaran,
         deskripsi: item.deskripsi,
         fileName: item.fileName,
-        filePath: item.filePath,
+        filePath: storedFilePath,
         fileMimeType: "application/pdf",
         fotoName,
-        fotoPath,
+        fotoPath: storedFotoPath,
         fotoMimeType: "image/png",
         status: item.status,
         catatanAdmin: item.catatanAdmin,
@@ -299,7 +321,7 @@ async function main() {
           proposalId: savedProposal.id,
           kind: AttachmentKind.PROPOSAL,
           fileName: item.fileName,
-          filePath: item.filePath,
+          filePath: storedFilePath,
           fileMimeType: "application/pdf",
           fileSize: pdfBytes.length,
         },
@@ -307,7 +329,7 @@ async function main() {
           proposalId: savedProposal.id,
           kind: AttachmentKind.FOTO,
           fileName: fotoName,
-          filePath: fotoPath,
+          filePath: storedFotoPath,
           fileMimeType: "image/png",
           fileSize: pngBytes.length,
         },

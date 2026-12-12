@@ -2,7 +2,11 @@
 
 import React, { useMemo, useState } from "react";
 import { Eye, FileDown, Search, ShieldCheck } from "lucide-react";
-import { formatRupiah, formatTanggalIndonesia } from "@/lib/format";
+import {
+  formatRupiah,
+  formatTanggalIndonesia,
+  getProposalFileHref,
+} from "@/lib/format";
 import { StatusBadge } from "@/components/portal/StatusBadge";
 import { ExportButton } from "./ExportButton";
 import {
@@ -197,7 +201,7 @@ export function ProposalsManager({
 
                     <td className="py-3.5 px-4 align-top space-y-1">
                       <a
-                        href={`/api/files/${encodeURIComponent(item.filePath)}`}
+                        href={getProposalFileHref(item.filePath, "download")}
                         className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-gov-100 text-gov-900 text-xs font-semibold transition"
                         title={`Unduh ${item.fileName}`}
                       >

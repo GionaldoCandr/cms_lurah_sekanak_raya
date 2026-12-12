@@ -3,7 +3,11 @@
 import React, { useEffect, useState } from "react";
 import { CheckCircle2, FileText, Image as ImageIcon, ShieldCheck } from "lucide-react";
 import type { ProposalStatusType } from "@/lib/constants";
-import { formatRupiah, formatTanggalIndonesia } from "@/lib/format";
+import {
+  formatRupiah,
+  formatTanggalIndonesia,
+  getProposalFileHref,
+} from "@/lib/format";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { Select } from "@/components/ui/Select";
@@ -225,7 +229,7 @@ export function VerificationModal({
                   {(att.fileMimeType === "application/pdf" ||
                     att.fileMimeType.startsWith("image/")) && (
                     <a
-                      href={`/api/files/${encodeURIComponent(att.filePath)}?mode=preview`}
+                      href={getProposalFileHref(att.filePath, "preview")}
                       target="_blank"
                       rel="noreferrer"
                       className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold"
@@ -234,7 +238,7 @@ export function VerificationModal({
                     </a>
                   )}
                   <a
-                    href={`/api/files/${encodeURIComponent(att.filePath)}`}
+                    href={getProposalFileHref(att.filePath, "download")}
                     className="px-2.5 py-1.5 rounded-lg bg-gov-900 hover:bg-gov-800 text-white text-xs font-semibold"
                   >
                     Unduh

@@ -25,3 +25,16 @@ export function formatTanggalIndonesia(dateInput: Date | string): string {
     year: "numeric",
   }).format(date);
 }
+
+export function getProposalFileHref(
+  storedPath: string,
+  mode: "download" | "preview" = "download"
+): string {
+  if (storedPath.startsWith("https://") || storedPath.startsWith("http://")) {
+    const params = new URLSearchParams({ url: storedPath });
+    if (mode === "preview") params.set("mode", "preview");
+    return `/api/files/blob?${params.toString()}`;
+  }
+  const base = `/api/files/${encodeURIComponent(storedPath)}`;
+  return mode === "preview" ? `${base}?mode=preview` : base;
+}

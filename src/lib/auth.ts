@@ -43,7 +43,8 @@ export async function requireSession(allowedRoles?: SessionRole[]): Promise<Sess
 }
 
 export function getSessionCookieOptions() {
-  const forceSecure = process.env.COOKIE_SECURE === "true";
+  const forceSecure =
+    process.env.COOKIE_SECURE === "true" || process.env.VERCEL === "1";
   return {
     name: SESSION_COOKIE_NAME,
     httpOnly: true,

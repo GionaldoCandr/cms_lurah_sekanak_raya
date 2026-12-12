@@ -629,6 +629,8 @@ export async function findProposalByStoredFilename(storedFilename: string) {
     },
     select: {
       id: true,
+      nomorRegister: true,
+      judul: true,
       userId: true,
       fileName: true,
       filePath: true,

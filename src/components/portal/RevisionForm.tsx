@@ -15,6 +15,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { PROPOSAL_CATEGORIES } from "@/lib/constants";
+import { getProposalFileHref } from "@/lib/format";
 import { createProposalSchema } from "@/lib/validations/proposal.schema";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -414,7 +415,7 @@ export function RevisionForm({ proposal }: RevisionFormProps) {
                   </div>
                 </div>
                 <a
-                  href={`/api/files/${encodeURIComponent(proposal.filePath)}`}
+                  href={getProposalFileHref(proposal.filePath, "download")}
                   className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold shrink-0"
                 >
                   Unduh Lama
@@ -433,7 +434,7 @@ export function RevisionForm({ proposal }: RevisionFormProps) {
                     </div>
                   </div>
                   <a
-                    href={`/api/files/${encodeURIComponent(proposal.fotoPath)}?mode=preview`}
+                    href={getProposalFileHref(proposal.fotoPath, "preview")}
                     target="_blank"
                     rel="noreferrer"
                     className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold shrink-0"
@@ -459,7 +460,7 @@ export function RevisionForm({ proposal }: RevisionFormProps) {
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <a
-                      href={`/api/files/${encodeURIComponent(att.filePath)}`}
+                      href={getProposalFileHref(att.filePath, "download")}
                       className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold"
                     >
                       Unduh
