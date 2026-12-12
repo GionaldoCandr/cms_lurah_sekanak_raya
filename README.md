@@ -57,10 +57,3 @@ npm run dev
 npm run build
 npm run start
 ```
-
-## Akun Bawaan Hasil Seeding
-
-- **Admin Kelurahan:** `admin` / `admin123`
-- **Pengurus RT/RW:** `RT.01`, `RT.02`, `RT.03`, `RT.04`, `RW.01`, `RW.02` / `rt12345`
-
-> **Catatan Keamanan Produksi:** Segera ganti kata sandi akun `admin` dan akun RT/RW setelah proses deploy ke VPS selesai.
