@@ -8,6 +8,11 @@ export async function GET() {
     hasDatabaseUrl: Boolean(process.env.DATABASE_URL?.trim()),
     hasJwtSecret: Boolean(process.env.JWT_SECRET?.trim()),
     hasBlobToken: Boolean(process.env.BLOB_READ_WRITE_TOKEN?.trim()),
+    uploadMode: process.env.BLOB_READ_WRITE_TOKEN?.trim()
+      ? "vercel-blob"
+      : process.env.VERCEL || process.env.VERCEL_ENV
+      ? "postgres-db"
+      : "local-disk",
   };
 
   if (!env.hasDatabaseUrl) {

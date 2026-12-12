@@ -81,3 +81,12 @@ model ProposalAttachment {
 
   @@index([proposalId])
 }
+
+model UploadedFile {
+  id         String   @id @default(cuid())
+  storedName String   @unique
+  mimeType   String
+  size       Int
+  data       Bytes
+  createdAt  DateTime @default(now())
+}

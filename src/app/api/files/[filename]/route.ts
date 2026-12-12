@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
 import {
   createSeedFallbackPdf,
   createSeedFallbackPng,
@@ -115,7 +116,24 @@ export async function GET(
       },
     });
   } catch {
-    // 3. Fallback dinamis untuk berkas dummy hasil seed pada Vercel Serverless (ephemeral FS)
+    // 3. Fallback penyimpanan biner di database PostgreSQL (untuk deployment Vercel tanpa Vercel Blob)
+    const dbFile = await prisma.uploadedFile.findUnique({
+      where: { storedName: targetRef },
+      select: { data: true, mimeType: true },
+    });
+    if (dbFile) {
+      return new Response(new Uint8Array(dbFile.data), {
+        status: 200,
+        headers: {
+          "Content-Type": dbFile.mimeType || mimeType,
+          "Content-Disposition": disposition,
+          "X-Content-Type-Options": "nosniff",
+          "Cache-Control": "private, no-store",
+        },
+      });
+    }
+
+    // 4. Fallback dinamis untuk berkas dummy hasil seed pada Vercel Serverless (ephemeral FS)
     if (targetRef.startsWith("seed_")) {
       const fallbackBytes =
         mimeType === "application/pdf"

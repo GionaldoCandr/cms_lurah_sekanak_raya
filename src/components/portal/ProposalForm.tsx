@@ -13,6 +13,11 @@ import {
   Trash2,
 } from "lucide-react";
 import { PROPOSAL_CATEGORIES } from "@/lib/constants";
+import {
+  compressImageIfLarge,
+  MAX_TOTAL_UPLOAD_BYTES,
+  safeParseJson,
+} from "@/lib/image-client";
 import { createProposalSchema } from "@/lib/validations/proposal.schema";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -152,13 +157,30 @@ export function ProposalForm() {
 
     setSubmitting(true);
     try {
+      const preparedFoto = fotoFile ? await compressImageIfLarge(fotoFile) : null;
+      const preparedExtras = await Promise.all(
+        extraFiles.map((extra) => compressImageIfLarge(extra))
+      );
+
+      const totalUploadSize =
+        (preparedFoto?.size || 0) +
+        preparedExtras.reduce((acc, file) => acc + file.size, 0);
+
+      if (totalUploadSize > MAX_TOTAL_UPLOAD_BYTES) {
+        const msg =
+          "Total ukuran seluruh foto yang dipilih melebihi 4 MB. Kurangi foto tambahan atau gunakan foto dengan resolusi lebih kecil.";
+        showToast(msg, "error");
+        setErrors({ foto: msg });
+        return;
+      }
+
       const formData = new FormData();
       formData.append("judul", parsed.data!.judul);
       formData.append("kategori", parsed.data!.kategori);
       formData.append("lokasi", parsed.data!.lokasi);
       formData.append("deskripsi", parsed.data!.deskripsi);
-      if (fotoFile) formData.append("foto", fotoFile);
-      for (const extra of extraFiles) {
+      if (preparedFoto) formData.append("foto", preparedFoto);
+      for (const extra of preparedExtras) {
         formData.append("additionalFiles", extra);
       }
 
@@ -167,14 +189,22 @@ export function ProposalForm() {
         body: formData,
       });
 
-      const data = await res.json();
+      const data = await safeParseJson(res);
       if (!res.ok) {
-        showToast(data.error || "Gagal mengirim usulan.", "error");
-        setErrors({ form: data.error || "Gagal menyimpan berkas usulan." });
+        const errorMsg =
+          res.status === 413
+            ? "Ukuran foto terlalu besar untuk sekali kirim (maks. 4 MB total)."
+            : (typeof data?.error === "string" && data.error) ||
+              "Gagal mengirim usulan.";
+        showToast(errorMsg, "error");
+        setErrors({ form: errorMsg });
         return;
       }
 
-      const nomorRegister = data.proposal?.nomorRegister || "-";
+      const createdProposal = data?.proposal as
+        | { nomorRegister?: string }
+        | undefined;
+      const nomorRegister = createdProposal?.nomorRegister || "-";
       setSubmittedResult({
         nomorRegister,
         judul: parsed.data!.judul,

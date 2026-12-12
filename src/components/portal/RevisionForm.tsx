@@ -13,6 +13,11 @@ import {
 } from "lucide-react";
 import { PROPOSAL_CATEGORIES } from "@/lib/constants";
 import { getProposalFileHref } from "@/lib/format";
+import {
+  compressImageIfLarge,
+  MAX_TOTAL_UPLOAD_BYTES,
+  safeParseJson,
+} from "@/lib/image-client";
 import { createProposalSchema } from "@/lib/validations/proposal.schema";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -190,14 +195,33 @@ export function RevisionForm({ proposal }: RevisionFormProps) {
 
     setSubmitting(true);
     try {
+      const preparedReplaceFoto = replaceFotoFile
+        ? await compressImageIfLarge(replaceFotoFile)
+        : null;
+      const preparedAdditionals = await Promise.all(
+        additionalFiles.map((extra) => compressImageIfLarge(extra))
+      );
+
+      const totalUploadSize =
+        (preparedReplaceFoto?.size || 0) +
+        preparedAdditionals.reduce((acc, file) => acc + file.size, 0);
+
+      if (totalUploadSize > MAX_TOTAL_UPLOAD_BYTES) {
+        const msg =
+          "Total ukuran foto revisi melebihi 4 MB. Kurangi foto tambahan atau gunakan foto dengan resolusi lebih kecil.";
+        showToast(msg, "error");
+        setErrors({ foto: msg });
+        return;
+      }
+
       const formData = new FormData();
       formData.append("judul", parsed.data!.judul);
       formData.append("kategori", parsed.data!.kategori);
       formData.append("lokasi", parsed.data!.lokasi);
       formData.append("deskripsi", parsed.data!.deskripsi);
 
-      if (replaceFotoFile) formData.append("foto", replaceFotoFile);
-      for (const extra of additionalFiles) {
+      if (preparedReplaceFoto) formData.append("foto", preparedReplaceFoto);
+      for (const extra of preparedAdditionals) {
         formData.append("additionalFiles", extra);
       }
       if (removedAttachmentIds.length > 0) {
@@ -212,10 +236,15 @@ export function RevisionForm({ proposal }: RevisionFormProps) {
         body: formData,
       });
 
-      const data = await res.json();
+      const data = await safeParseJson(res);
       if (!res.ok) {
-        showToast(data.error || "Gagal mengirim ulang hasil revisi.", "error");
-        setErrors({ form: data.error || "Gagal memperbarui berkas revisi." });
+        const errorMsg =
+          res.status === 413
+            ? "Ukuran foto revisi terlalu besar untuk sekali kirim (maks. 4 MB total)."
+            : (typeof data?.error === "string" && data.error) ||
+              "Gagal mengirim ulang hasil revisi.";
+        showToast(errorMsg, "error");
+        setErrors({ form: errorMsg });
         return;
       }
 
