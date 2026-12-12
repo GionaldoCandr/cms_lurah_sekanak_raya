@@ -19,12 +19,15 @@ import {
   isAllowedPhotoFile,
   uploadPhotoToCloudinary,
 } from "@/lib/client-image-upload";
+import { getRevisiDraftKey } from "@/lib/draft-storage";
+import { useProposalDraftCache } from "@/lib/use-proposal-draft-cache";
 import { formatFileSize, getOptimizedPhotoUrl } from "@/lib/format";
 import { proposalFieldsSchema } from "@/lib/validations/proposal.schema";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { useToast } from "@/components/ui/Toast";
+import { DraftStatusBanner } from "./DraftStatusBanner";
 import type { ProposalPhotoView } from "./ProposalHistoryTable";
 
 export interface RevisionProposalData {
@@ -42,11 +45,13 @@ export interface RevisionProposalData {
 
 interface RevisionFormProps {
   proposal: RevisionProposalData;
+  userId?: string;
 }
 
-export function RevisionForm({ proposal }: RevisionFormProps) {
+export function RevisionForm({ proposal, userId = "guest" }: RevisionFormProps) {
   const router = useRouter();
   const { showToast } = useToast();
+  const draftKey = getRevisiDraftKey(userId, proposal.id);
 
   const replaceFotoRef = useRef<HTMLInputElement>(null);
   const additionalPhotosRef = useRef<HTMLInputElement>(null);
@@ -65,6 +70,69 @@ export function RevisionForm({ proposal }: RevisionFormProps) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [uploadStatusText, setUploadStatusText] = useState("");
+
+  const validExistingPhotoIds = useMemo(
+    () => proposal.photos.map((p) => p.id),
+    [proposal.photos]
+  );
+
+  const { draftSavedAt, draftRestored, clearDraft } = useProposalDraftCache({
+    draftKey,
+    currentText: {
+      judul,
+      kategori,
+      alamatLokasi,
+      volumeSatuan,
+      dimensi,
+      deskripsi,
+      removedPhotoIds,
+    },
+    baselineText: {
+      judul: proposal.judul,
+      kategori: proposal.kategori,
+      alamatLokasi: proposal.alamatLokasi,
+      volumeSatuan: proposal.volumeSatuan,
+      dimensi: proposal.dimensi,
+      deskripsi: proposal.deskripsi,
+      removedPhotoIds: [],
+    },
+    primaryPhoto: replaceFotoFile,
+    extraPhotos: additionalPhotos,
+    validExistingPhotoIds,
+    restoredToastMessage:
+      "Draf perbaikan revisi sebelumnya otomatis dipulihkan dari cache.",
+    onRestoreText: (restored) => {
+      setJudul(restored.judul);
+      setKategori(restored.kategori);
+      setAlamatLokasi(restored.alamatLokasi);
+      setVolumeSatuan(restored.volumeSatuan);
+      setDimensi(restored.dimensi);
+      setDeskripsi(restored.deskripsi);
+      setRemovedPhotoIds(restored.removedPhotoIds || []);
+    },
+    onRestoreFiles: (primary, extras) => {
+      if (primary) setReplaceFotoFile(primary);
+      if (extras.length > 0) setAdditionalPhotos(extras);
+    },
+    onNotifyInfo: (msg) => showToast(msg, "info"),
+  });
+
+  async function handleResetRevisionDraft() {
+    setJudul(proposal.judul);
+    setKategori(proposal.kategori);
+    setAlamatLokasi(proposal.alamatLokasi);
+    setVolumeSatuan(proposal.volumeSatuan);
+    setDimensi(proposal.dimensi);
+    setDeskripsi(proposal.deskripsi);
+    setReplaceFotoFile(null);
+    setAdditionalPhotos([]);
+    setRemovedPhotoIds([]);
+    setErrors({});
+    if (replaceFotoRef.current) replaceFotoRef.current.value = "";
+    if (additionalPhotosRef.current) additionalPhotosRef.current.value = "";
+    await clearDraft();
+    showToast("Draf revisi dikembalikan ke data awal usulan.", "info");
+  }
 
   const replacePreviewUrl = useMemo(
     () => (replaceFotoFile ? URL.createObjectURL(replaceFotoFile) : null),
@@ -216,6 +284,8 @@ export function RevisionForm({ proposal }: RevisionFormProps) {
         return;
       }
 
+      await clearDraft();
+
       showToast(
         `Revisi ${proposal.nomorRegister} berhasil dikirim ulang! Status kini Menunggu Verifikasi.`,
         "success"
@@ -271,6 +341,17 @@ export function RevisionForm({ proposal }: RevisionFormProps) {
         </div>
 
         <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-5">
+          <DraftStatusBanner
+            savedAt={draftSavedAt}
+            restored={draftRestored}
+            restoredLabel="Draf perbaikan dipulihkan"
+            savedLabel="Perubahan tersimpan otomatis"
+            photoCount={(replaceFotoFile ? 1 : 0) + additionalPhotos.length}
+            resetButtonLabel="Reset Perubahan"
+            disabled={submitting}
+            onReset={handleResetRevisionDraft}
+          />
+
           {errors.form && (
             <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
               {errors.form}

@@ -18,16 +18,24 @@ import {
   isAllowedPhotoFile,
   uploadPhotoToCloudinary,
 } from "@/lib/client-image-upload";
+import { getAjukanDraftKey } from "@/lib/draft-storage";
+import { useProposalDraftCache } from "@/lib/use-proposal-draft-cache";
 import { formatFileSize } from "@/lib/format";
 import { proposalFieldsSchema } from "@/lib/validations/proposal.schema";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { useToast } from "@/components/ui/Toast";
+import { DraftStatusBanner } from "./DraftStatusBanner";
 
-export function ProposalForm() {
+interface ProposalFormProps {
+  userId?: string;
+}
+
+export function ProposalForm({ userId = "guest" }: ProposalFormProps) {
   const router = useRouter();
   const { showToast } = useToast();
+  const draftKey = getAjukanDraftKey(userId);
 
   const fotoInputRef = useRef<HTMLInputElement>(null);
   const extraInputRef = useRef<HTMLInputElement>(null);
@@ -49,6 +57,59 @@ export function ProposalForm() {
     nomorRegister: string;
     judul: string;
   } | null>(null);
+
+  const { draftSavedAt, draftRestored, clearDraft } = useProposalDraftCache({
+    draftKey,
+    currentText: {
+      judul,
+      kategori,
+      alamatLokasi,
+      volumeSatuan,
+      dimensi,
+      deskripsi,
+    },
+    baselineText: {
+      judul: "",
+      kategori: PROPOSAL_CATEGORIES[0],
+      alamatLokasi: "",
+      volumeSatuan: "",
+      dimensi: "",
+      deskripsi: "",
+    },
+    primaryPhoto: fotoFile,
+    extraPhotos: extraPhotoFiles,
+    restoredToastMessage:
+      "Draf pengajuan sebelumnya otomatis dipulihkan dari cache browser.",
+    onRestoreText: (restored) => {
+      setJudul(restored.judul);
+      setKategori(restored.kategori);
+      setAlamatLokasi(restored.alamatLokasi);
+      setVolumeSatuan(restored.volumeSatuan);
+      setDimensi(restored.dimensi);
+      setDeskripsi(restored.deskripsi);
+    },
+    onRestoreFiles: (primary, extras) => {
+      if (primary) setFotoFile(primary);
+      if (extras.length > 0) setExtraPhotoFiles(extras);
+    },
+    onNotifyInfo: (msg) => showToast(msg, "info"),
+  });
+
+  async function handleResetDraft() {
+    setJudul("");
+    setKategori(PROPOSAL_CATEGORIES[0]);
+    setAlamatLokasi("");
+    setVolumeSatuan("");
+    setDimensi("");
+    setDeskripsi("");
+    setFotoFile(null);
+    setExtraPhotoFiles([]);
+    setErrors({});
+    if (fotoInputRef.current) fotoInputRef.current.value = "";
+    if (extraInputRef.current) extraInputRef.current.value = "";
+    await clearDraft();
+    showToast("Draf formulir berhasil dibersihkan.", "info");
+  }
 
   const primaryPreviewUrl = useMemo(
     () => (fotoFile ? URL.createObjectURL(fotoFile) : null),
@@ -213,6 +274,7 @@ export function ProposalForm() {
       );
 
       setJudul("");
+      setKategori(PROPOSAL_CATEGORIES[0]);
       setAlamatLokasi("");
       setVolumeSatuan("");
       setDimensi("");
@@ -221,6 +283,7 @@ export function ProposalForm() {
       setExtraPhotoFiles([]);
       if (fotoInputRef.current) fotoInputRef.current.value = "";
       if (extraInputRef.current) extraInputRef.current.value = "";
+      await clearDraft();
 
       router.refresh();
     } catch (error) {
@@ -287,6 +350,17 @@ export function ProposalForm() {
         </div>
 
         <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-5">
+          <DraftStatusBanner
+            savedAt={draftSavedAt}
+            restored={draftRestored}
+            restoredLabel="Draf sebelumnya dipulihkan"
+            savedLabel="Draf tersimpan otomatis"
+            photoCount={(fotoFile ? 1 : 0) + extraPhotoFiles.length}
+            resetButtonLabel="Hapus Draf"
+            disabled={submitting}
+            onReset={handleResetDraft}
+          />
+
           {errors.form && (
             <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
               {errors.form}

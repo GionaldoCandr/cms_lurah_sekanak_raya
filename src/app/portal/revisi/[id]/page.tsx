@@ -90,6 +90,7 @@ export default async function RevisiUsulanPage({
       </div>
 
       <RevisionForm
+        userId={session.userId}
         proposal={{
           id: proposal.id,
           nomorRegister: proposal.nomorRegister,
