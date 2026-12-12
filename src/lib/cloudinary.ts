@@ -9,16 +9,22 @@ interface CloudinaryCreds {
   apiSecret: string;
 }
 
+function cleanEnvValue(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed) return undefined;
+  return trimmed.replace(/^["']|["']$/g, "").trim() || undefined;
+}
+
 function parseCloudinaryCreds(): CloudinaryCreds | null {
-  const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
-  const apiKey = process.env.CLOUDINARY_API_KEY?.trim();
-  const apiSecret = process.env.CLOUDINARY_API_SECRET?.trim();
+  const cloudName = cleanEnvValue(process.env.CLOUDINARY_CLOUD_NAME);
+  const apiKey = cleanEnvValue(process.env.CLOUDINARY_API_KEY);
+  const apiSecret = cleanEnvValue(process.env.CLOUDINARY_API_SECRET);
 
   if (cloudName && apiKey && apiSecret) {
     return { cloudName, apiKey, apiSecret };
   }
 
-  const url = process.env.CLOUDINARY_URL?.trim();
+  const url = cleanEnvValue(process.env.CLOUDINARY_URL);
   if (url && url.startsWith("cloudinary://")) {
     try {
       const parsed = new URL(url);

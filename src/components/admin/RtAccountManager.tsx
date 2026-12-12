@@ -397,7 +397,7 @@ export function RtAccountManager({ initialUsers }: RtAccountManagerProps) {
           <Input
             id="add-password"
             label="Kata Sandi Awal *"
-            placeholder="rt12345"
+            placeholder="Minimal 5 karakter..."
             value={addPassword}
             onChange={(e) => setAddPassword(e.target.value)}
             className="font-mono"

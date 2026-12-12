@@ -216,6 +216,10 @@ export function useProposalDraftCache({
           updatedAt: now,
         });
         setDraftSavedAt(now);
+      } else if (!isTextDifferent(latestTextRef.current, baselineTextRef.current)) {
+        setDraftSavedAt(null);
+        setDraftRestored(false);
+        void clearProposalDraft(draftKey);
       }
     });
   }, [draftReady, draftKey, primaryPhoto, extraPhotos]);
