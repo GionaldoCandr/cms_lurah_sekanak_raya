@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { loginSchema } from "@/lib/validations/auth.schema";
 import { authenticateUser } from "@/services/user.service";
-import { getSessionCookieOptions, signSessionToken } from "@/lib/auth";
+import {
+  getRequestClientInfo,
+  getSessionCookieOptions,
+  signSessionToken,
+} from "@/lib/auth";
 
 export async function POST(request: Request) {
   try {
@@ -9,7 +13,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            "DATABASE_URL belum diatur pada Environment Variables server Vercel (Production). Silakan tambahkan lalu Redeploy.",
+            "DATABASE_URL belum diatur pada Environment Variables server. Silakan tambahkan lalu Redeploy.",
         },
         { status: 500 }
       );
@@ -19,7 +23,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            "JWT_SECRET belum diatur pada Environment Variables server Vercel (Production). Silakan tambahkan lalu Redeploy.",
+            "JWT_SECRET belum diatur pada Environment Variables server. Silakan tambahkan lalu Redeploy.",
         },
         { status: 500 }
       );
@@ -31,15 +35,22 @@ export async function POST(request: Request) {
     if (!parsed.success) {
       return NextResponse.json(
         {
-          error: parsed.error.errors[0]?.message || "Data login tidak valid.",
+          error: parsed.error.issues[0]?.message || "Data login tidak valid.",
         },
         { status: 400 }
       );
     }
 
-    const authResult = await authenticateUser(parsed.data.username, parsed.data.password);
+    const clientInfo = await getRequestClientInfo();
+    const authResult = await authenticateUser(
+      parsed.data.username,
+      parsed.data.password,
+      clientInfo
+    );
+
     if (!authResult.ok) {
-      return NextResponse.json({ error: authResult.reason }, { status: 401 });
+      const status = "rateLimited" in authResult && authResult.rateLimited ? 429 : 401;
+      return NextResponse.json({ error: authResult.reason }, { status });
     }
 
     const token = await signSessionToken({
@@ -48,10 +59,18 @@ export async function POST(request: Request) {
       role: authResult.user.role,
       wilayah: authResult.user.wilayah,
       namaKetua: authResult.user.namaKetua,
+      tokenVersion: authResult.user.tokenVersion,
     });
 
     const response = NextResponse.json({
-      user: authResult.user,
+      user: {
+        id: authResult.user.id,
+        username: authResult.user.username,
+        role: authResult.user.role,
+        wilayah: authResult.user.wilayah,
+        namaKetua: authResult.user.namaKetua,
+        noHp: authResult.user.noHp,
+      },
       redirectTo: authResult.user.role === "ADMIN" ? "/admin" : "/portal",
     });
 
@@ -70,7 +89,7 @@ export async function POST(request: Request) {
     const detailHint = errCode ? ` (Kode: ${errCode})` : "";
     return NextResponse.json(
       {
-        error: `Terjadi kesalahan koneksi database/server saat login${detailHint}. Pastikan DATABASE_URL & JWT_SECRET aktif di Vercel lalu Redeploy.`,
+        error: `Terjadi kesalahan koneksi database/server saat login${detailHint}.`,
       },
       { status: 500 }
     );

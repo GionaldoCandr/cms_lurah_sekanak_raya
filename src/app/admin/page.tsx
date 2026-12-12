@@ -2,17 +2,20 @@ import React from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
+  AlertCircle,
   ArrowRight,
   CheckCircle2,
   ClipboardCheck,
   Files,
   Info,
   ShieldCheck,
-  Wallet,
 } from "lucide-react";
 import { getCurrentSession } from "@/lib/auth";
-import { formatRupiah, formatShortRupiah, formatTanggalIndonesia } from "@/lib/format";
-import { getAdminMonitoringOverview } from "@/services/proposal.service";
+import { formatTanggalIndonesia } from "@/lib/format";
+import {
+  getAdminMonitoringOverview,
+  listAvailableProposalYears,
+} from "@/services/proposal.service";
 import { ExportButton } from "@/components/admin/ExportButton";
 import { MonitoringRtGrid } from "@/components/admin/MonitoringRtGrid";
 import { StatusBadge } from "@/components/portal/StatusBadge";
@@ -24,8 +27,16 @@ export default async function AdminDashboardPage() {
   if (!session) redirect("/login");
   if (session.role !== "ADMIN") redirect("/portal");
 
-  const { stats, rtParticipation, recentProposals } =
-    await getAdminMonitoringOverview();
+  const [{ stats, rtParticipation, recentProposals }, availableYears] =
+    await Promise.all([
+      getAdminMonitoringOverview(),
+      listAvailableProposalYears(),
+    ]);
+
+  const participationRate =
+    stats.totalRtCount > 0
+      ? Math.round((stats.submittedRtCount / stats.totalRtCount) * 100)
+      : 0;
 
   return (
     <div className="space-y-8 fade-in">
@@ -40,12 +51,12 @@ export default async function AdminDashboardPage() {
             Dashboard Monitoring E-Musrenbang
           </h1>
           <p className="text-sm text-slate-500">
-            Pantau partisipasi RT/RW secara real-time, verifikasi usulan masuk,
-            dan rekapitulasi anggaran pembangunan wilayah.
+            Pantau partisipasi RT/RW secara real-time, verifikasi usulan masuk
+            beserta foto lokasi, dan ekspor laporan rapat Musrenbang.
           </p>
         </div>
 
-        <ExportButton />
+        <ExportButton availableYears={availableYears} showYearSelector />
       </div>
 
       {/* Summary Metric Cards */}
@@ -53,7 +64,7 @@ export default async function AdminDashboardPage() {
         <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Total Berkas Masuk
+              Total Usulan Masuk
             </span>
             <div className="w-9 h-9 rounded-xl bg-gov-100 text-gov-900 flex items-center justify-center">
               <Files className="w-5 h-5" />
@@ -63,7 +74,7 @@ export default async function AdminDashboardPage() {
             {stats.totalProposals}
           </div>
           <div className="text-xs text-slate-500 mt-1">
-            {stats.menungguCount} menunggu • {stats.revisiCount} perlu revisi
+            {stats.menungguCount} menunggu verifikasi
           </div>
         </div>
 
@@ -80,7 +91,7 @@ export default async function AdminDashboardPage() {
             {stats.diterimaCount}
           </div>
           <div className="text-xs text-slate-500 mt-1">
-            Diterima & siap forum Musrenbang
+            Diterima &amp; siap forum Musrenbang
           </div>
         </div>
 
@@ -97,24 +108,24 @@ export default async function AdminDashboardPage() {
             {stats.submittedRtCount} / {stats.totalRtCount}
           </div>
           <div className="text-xs text-slate-500 mt-1">
-            {stats.pendingRtCount} wilayah belum mengirim berkas
+            {participationRate}% aktif ({stats.pendingRtCount} belum kirim)
           </div>
         </div>
 
         <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-amber-700">
-              Total Estimasi Anggaran
+            <span className="text-xs font-bold uppercase tracking-wider text-rose-700">
+              Perlu Revisi RT/RW
             </span>
-            <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">
-              <Wallet className="w-5 h-5" />
+            <div className="w-9 h-9 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center">
+              <AlertCircle className="w-5 h-5" />
             </div>
           </div>
-          <div className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-3">
-            {formatShortRupiah(stats.totalBudget)}
+          <div className="text-2xl sm:text-3xl font-extrabold text-rose-600 mt-3">
+            {stats.revisiCount}
           </div>
           <div className="text-xs text-slate-500 mt-1">
-            Akumulasi seluruh usulan masuk
+            Menunggu perbaikan dari wilayah
           </div>
         </div>
       </div>
@@ -127,7 +138,7 @@ export default async function AdminDashboardPage() {
               Monitoring Partisipasi Wilayah RT / RW
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Indikator hijau menandakan wilayah sudah menyetorkan berkas usulan;
+              Indikator hijau menandakan wilayah sudah menyetorkan usulan;
               indikator abu-abu menandakan belum ada usulan masuk.
             </p>
           </div>
@@ -143,7 +154,7 @@ export default async function AdminDashboardPage() {
         <div className="bg-gov-50 border border-gov-100 rounded-xl p-3.5 flex items-start gap-2.5 text-xs text-gov-900">
           <Info className="w-4 h-4 text-gov-800 shrink-0 mt-0.5" />
           <span>
-            Panel ini memudahkan Lurah, Sekretaris Kelurahan, dan Kasi PPKM
+            Panel ini memudahkan Lurah, Sekretaris Kelurahan, dan Staf Operator
             memantau kepatuhan penyampaian usulan Musrenbang dari seluruh RT/RW
             di wilayah Kelurahan Sekanak Raya.
           </span>
@@ -152,7 +163,7 @@ export default async function AdminDashboardPage() {
         <MonitoringRtGrid items={rtParticipation} />
       </div>
 
-      {/* Berkas Terbaru Masuk */}
+      {/* Usulan Terbaru Masuk */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="bg-slate-50 px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
           <div>
@@ -160,7 +171,7 @@ export default async function AdminDashboardPage() {
               Usulan Terbaru Masuk
             </h2>
             <p className="text-xs text-slate-500">
-              Ringkasan berkas terkini yang dikirimkan oleh RT/RW
+              Ringkasan aspirasi terkini yang dikirimkan oleh RT/RW
             </p>
           </div>
           <Link
@@ -200,10 +211,10 @@ export default async function AdminDashboardPage() {
                     {item.judul}
                   </div>
                   <div className="text-xs text-slate-500">
-                    {item.kategori} •{" "}
-                    <span className="font-semibold text-emerald-700">
-                      {formatRupiah(item.estimasiAnggaran)}
-                    </span>
+                    {item.kategori} • Volume:{" "}
+                    <strong className="text-slate-700">{item.volumeSatuan}</strong>{" "}
+                    • Dimensi:{" "}
+                    <strong className="text-slate-700">{item.dimensi}</strong>
                   </div>
                 </div>
                 <Link

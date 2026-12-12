@@ -12,6 +12,7 @@ export interface SessionPayload {
   role: SessionRole;
   wilayah: string;
   namaKetua: string;
+  tokenVersion: number;
 }
 
 function getSecretKey(): Uint8Array {
@@ -32,6 +33,7 @@ export async function signSessionToken(payload: SessionPayload): Promise<string>
     role: payload.role,
     wilayah: payload.wilayah,
     namaKetua: payload.namaKetua,
+    tokenVersion: payload.tokenVersion,
   })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(payload.userId)
@@ -56,12 +58,16 @@ export async function verifySessionToken(token: string): Promise<SessionPayload 
       return null;
     }
 
+    const tokenVersion =
+      typeof payload.tokenVersion === "number" ? payload.tokenVersion : 1;
+
     return {
       userId: payload.userId,
       username: payload.username,
       role: payload.role,
       wilayah: payload.wilayah,
       namaKetua: payload.namaKetua,
+      tokenVersion,
     };
   } catch {
     return null;

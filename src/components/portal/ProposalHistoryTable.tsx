@@ -4,33 +4,34 @@ import React, { useState } from "react";
 import Link from "next/link";
 import {
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
   Eye,
-  FileCheck,
-  FileDown,
   FilePlus2,
-  FileText,
   FolderOpen,
   Image as ImageIcon,
   Lock,
   MessageSquareText,
   Pencil,
+  Search,
   ShieldCheck,
 } from "lucide-react";
 import type { ProposalStatusType } from "@/lib/constants";
 import {
-  formatRupiah,
   formatTanggalIndonesia,
-  getProposalFileHref,
+  getOptimizedPhotoUrl,
 } from "@/lib/format";
 import { Modal } from "@/components/ui/Modal";
 import { StatusBadge } from "./StatusBadge";
 
-export interface ProposalAttachmentView {
+export interface ProposalPhotoView {
   id: string;
-  kind: "PROPOSAL" | "FOTO" | "PENDUKUNG";
+  secureUrl: string;
   fileName: string;
-  filePath: string;
-  fileMimeType: string;
+  mimeType: string;
+  bytes: number;
+  isPrimary: boolean;
 }
 
 export interface PortalProposalItem {
@@ -38,15 +39,10 @@ export interface PortalProposalItem {
   nomorRegister: string;
   judul: string;
   kategori: string;
-  lokasi: string;
-  estimasiAnggaran: number;
+  alamatLokasi: string;
+  volumeSatuan: string;
+  dimensi: string;
   deskripsi: string;
-  fileName: string;
-  filePath: string;
-  fileMimeType: string;
-  fotoName: string | null;
-  fotoPath: string | null;
-  fotoMimeType: string | null;
   status: ProposalStatusType;
   catatanAdmin: string | null;
   revisedAt: string | null;
@@ -57,35 +53,83 @@ export interface PortalProposalItem {
     wilayah: string;
     namaKetua: string;
   };
-  attachments: ProposalAttachmentView[];
+  photos: ProposalPhotoView[];
+}
+
+export interface PaginationMetaView {
+  page: number;
+  limit: number;
+  totalItems: number;
+  totalPages: number;
+  hasNextPage: boolean;
+  hasPrevPage: boolean;
 }
 
 interface ProposalHistoryTableProps {
-  proposals: PortalProposalItem[];
+  initialProposals: PortalProposalItem[];
+  initialMeta: PaginationMetaView;
   username: string;
 }
 
 export function ProposalHistoryTable({
-  proposals,
+  initialProposals,
+  initialMeta,
   username,
 }: ProposalHistoryTableProps) {
+  const [proposals, setProposals] = useState<PortalProposalItem[]>(initialProposals);
+  const [meta, setMeta] = useState<PaginationMetaView>(initialMeta);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [loading, setLoading] = useState(false);
+
   const [selectedDetail, setSelectedDetail] =
     useState<PortalProposalItem | null>(null);
   const [selectedProof, setSelectedProof] =
     useState<PortalProposalItem | null>(null);
 
-  if (proposals.length === 0) {
+  async function fetchPage(nextPage: number, nextSearch: string, nextStatus: string) {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams({
+        page: String(nextPage),
+        limit: String(meta.limit || 10),
+      });
+      if (nextSearch.trim()) params.set("search", nextSearch.trim());
+      if (nextStatus !== "ALL") params.set("status", nextStatus);
+
+      const res = await fetch(`/api/proposals?${params.toString()}`);
+      const data = await res.json();
+      if (res.ok && Array.isArray(data.proposals)) {
+        setProposals(data.proposals);
+        if (data.meta) setMeta(data.meta);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function handleSearchSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    fetchPage(1, search, statusFilter);
+  }
+
+  function handleStatusChange(nextStatus: string) {
+    setStatusFilter(nextStatus);
+    fetchPage(1, search, nextStatus);
+  }
+
+  if (initialProposals.length === 0 && !search && statusFilter === "ALL") {
     return (
       <div className="p-8 sm:p-12 text-center">
         <div className="w-14 h-14 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
           <FolderOpen className="w-7 h-7" />
         </div>
         <h3 className="font-bold text-slate-800 text-base">
-          Belum Ada Berkas Rencana Pembangunan
+          Belum Ada Usulan Pembangunan
         </h3>
         <p className="text-xs sm:text-sm text-slate-500 mt-1 max-w-md mx-auto">
           Wilayah {username} belum mengirimkan usulan Musrenbang. Klik tombol di
-          bawah untuk mengirim dan meregister berkas pertama Anda.
+          bawah untuk mengirim usulan pertama Anda beserta Foto Lokasi.
         </p>
         <Link
           href="/portal/ajukan"
@@ -98,169 +142,217 @@ export function ProposalHistoryTable({
     );
   }
 
-  function getAdditionalAttachments(item: PortalProposalItem) {
-    return item.attachments.filter((att) => att.kind === "PENDUKUNG");
-  }
-
   return (
     <>
-      <div className="divide-y divide-slate-100">
-        {proposals.map((item) => {
-          const extraAttachments = getAdditionalAttachments(item);
-          return (
-            <div
-              key={item.id}
-              className="p-4 sm:p-5 hover:bg-slate-50/80 transition flex flex-col md:flex-row md:items-start justify-between gap-4"
-            >
-              <div className="space-y-2.5 min-w-0 flex-1">
-                {/* Baris Header Kartu: Nomor Register + Tanggal + Status + Card Aksi Kondisional */}
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="px-2.5 py-1 rounded-md bg-gov-100 text-gov-900 font-mono text-xs font-bold">
-                    {item.nomorRegister}
-                  </span>
-                  <span className="text-xs text-slate-400">
-                    • {formatTanggalIndonesia(item.createdAt)}
-                  </span>
-                  <StatusBadge status={item.status} />
+      {/* Filter & Search Bar */}
+      <div className="p-4 sm:px-6 border-b border-slate-200 bg-white flex flex-col sm:flex-row gap-3 justify-between">
+        <form onSubmit={handleSearchSubmit} className="flex-1 flex gap-2 max-w-md">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Cari no. register, judul, atau alamat..."
+              className="w-full min-h-[40px] pl-10 pr-3 py-1.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-gov-800/30"
+            />
+          </div>
+          <button
+            type="submit"
+            className="min-h-[40px] px-4 rounded-xl bg-gov-900 hover:bg-gov-800 text-white text-xs font-bold cursor-pointer transition"
+          >
+            Cari
+          </button>
+        </form>
 
-                  {/* Kondisi 1: PERLU_REVISI -> Card mencolok Perbaiki / Revisi Berkas */}
-                  {item.status === "PERLU_REVISI" && (
-                    <Link
-                      href={`/portal/revisi/${item.id}`}
-                      className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border-2 border-amber-400 text-xs font-extrabold shadow-sm transition"
-                    >
-                      <Pencil className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                      <span>Perbaiki / Revisi Berkas</span>
-                    </Link>
-                  )}
+        <select
+          value={statusFilter}
+          onChange={(e) => handleStatusChange(e.target.value)}
+          className="min-h-[40px] px-3.5 py-1.5 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-gov-800/30"
+          aria-label="Filter Status Usulan"
+        >
+          <option value="ALL">Semua Status</option>
+          <option value="MENUNGGU_VERIFIKASI">Menunggu Verifikasi</option>
+          <option value="DITERIMA">Diterima / Register</option>
+          <option value="PERLU_REVISI">Perlu Revisi</option>
+        </select>
+      </div>
 
-                  {/* Kondisi 2: DITERIMA -> Card status sah Terverifikasi • Lihat Bukti */}
-                  {item.status === "DITERIMA" && (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedProof(item)}
-                      className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-400 text-xs font-extrabold shadow-sm transition cursor-pointer"
-                    >
-                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      <span>Terverifikasi • Lihat Bukti</span>
-                    </button>
-                  )}
-
-                  {/* Kondisi 3: MENUNGGU_VERIFIKASI -> Tidak menampilkan card/tombol aksi di samping nomor register */}
-                </div>
-
-                <h4 className="font-bold text-slate-900 text-sm sm:text-base leading-snug">
-                  {item.judul}
-                </h4>
-
-                <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-4 gap-y-1">
-                  <span>
-                    <strong className="text-slate-700">Kategori:</strong>{" "}
-                    {item.kategori}
-                  </span>
-                  <span>
-                    <strong className="text-slate-700">Lokasi:</strong>{" "}
-                    {item.lokasi}
-                  </span>
-                  <span>
-                    <strong className="text-slate-700">Estimasi:</strong>{" "}
-                    <span className="text-emerald-700 font-semibold">
-                      {formatRupiah(item.estimasiAnggaran)}
+      {/* List */}
+      <div className={`divide-y divide-slate-100 ${loading ? "opacity-60" : ""}`}>
+        {proposals.length === 0 ? (
+          <div className="p-10 text-center text-sm text-slate-500">
+            Tidak ada usulan yang sesuai dengan pencarian atau filter.
+          </div>
+        ) : (
+          proposals.map((item) => {
+            const primaryPhoto =
+              item.photos.find((ph) => ph.isPrimary) ?? item.photos[0];
+            return (
+              <div
+                key={item.id}
+                className="p-4 sm:p-5 hover:bg-slate-50/80 transition flex flex-col md:flex-row md:items-start justify-between gap-4"
+              >
+                <div className="space-y-2.5 min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="px-2.5 py-1 rounded-md bg-gov-100 text-gov-900 font-mono text-xs font-bold">
+                      {item.nomorRegister}
                     </span>
-                  </span>
-                </div>
+                    <span className="text-xs text-slate-400">
+                      • {formatTanggalIndonesia(item.createdAt)}
+                    </span>
+                    <StatusBadge status={item.status} />
 
-                {item.revisedAt && item.status === "MENUNGGU_VERIFIKASI" && (
-                  <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-gov-800 bg-gov-50 px-2.5 py-1 rounded-lg border border-gov-100">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    {item.status === "PERLU_REVISI" && (
+                      <Link
+                        href={`/portal/revisi/${item.id}`}
+                        className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border-2 border-amber-400 text-xs font-extrabold shadow-sm transition"
+                      >
+                        <Pencil className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                        <span>Perbaiki / Revisi Usulan</span>
+                      </Link>
+                    )}
+
+                    {item.status === "DITERIMA" && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedProof(item)}
+                        className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-400 text-xs font-extrabold shadow-sm transition cursor-pointer"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Terverifikasi • Lihat Bukti</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <h4 className="font-bold text-slate-900 text-sm sm:text-base leading-snug">
+                    {item.judul}
+                  </h4>
+
+                  <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-4 gap-y-1">
                     <span>
-                      Telah direvisi &amp; dikirim ulang pada{" "}
-                      {formatTanggalIndonesia(item.revisedAt)}
+                      <strong className="text-slate-700">Kategori:</strong>{" "}
+                      {item.kategori}
+                    </span>
+                    <span>
+                      <strong className="text-slate-700">Alamat:</strong>{" "}
+                      {item.alamatLokasi}
+                    </span>
+                    <span>
+                      <strong className="text-slate-700">Volume:</strong>{" "}
+                      {item.volumeSatuan}
+                    </span>
+                    <span>
+                      <strong className="text-slate-700">Dimensi:</strong>{" "}
+                      {item.dimensi}
                     </span>
                   </div>
-                )}
 
-                {item.catatanAdmin && (
-                  <div
-                    className={`flex items-start gap-2 text-xs px-3 py-2.5 rounded-xl border ${
-                      item.status === "PERLU_REVISI"
-                        ? "bg-rose-50 border-rose-200 text-rose-800"
-                        : "bg-gov-50 border-gov-100 text-gov-900"
-                    }`}
-                  >
-                    <MessageSquareText className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                    <div>
-                      <span className="font-bold">Catatan Kelurahan:</span>{" "}
-                      {item.catatanAdmin}
+                  {item.revisedAt && item.status === "MENUNGGU_VERIFIKASI" && (
+                    <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-gov-800 bg-gov-50 px-2.5 py-1 rounded-lg border border-gov-100">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span>
+                        Telah direvisi &amp; dikirim ulang pada{" "}
+                        {formatTanggalIndonesia(item.revisedAt)}
+                      </span>
                     </div>
-                  </div>
-                )}
-
-                {/* Lampiran File (Full width on mobile) */}
-                <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 pt-0.5">
-                  <a
-                    href={getProposalFileHref(item.filePath, "download")}
-                    className="inline-flex items-center justify-between sm:justify-start gap-2 min-h-[40px] w-full sm:w-auto text-xs text-gov-800 bg-gov-50 hover:bg-gov-100 px-3 py-1.5 rounded-xl border border-gov-100 font-medium transition"
-                  >
-                    <span className="flex items-center gap-1.5 min-w-0">
-                      <FileCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      <span className="truncate max-w-[220px]">
-                        {item.fileName}
-                      </span>
-                    </span>
-                    <FileDown className="w-3.5 h-3.5 text-gov-700 shrink-0" />
-                  </a>
-
-                  {item.fotoPath && item.fotoName && (
-                    <a
-                      href={getProposalFileHref(item.fotoPath, "preview")}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center justify-between sm:justify-start gap-2 min-h-[40px] w-full sm:w-auto text-xs text-slate-700 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-xl border border-slate-200 font-medium transition"
-                    >
-                      <span className="flex items-center gap-1.5 min-w-0">
-                        <ImageIcon className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span className="truncate max-w-[180px]">
-                          {item.fotoName}
-                        </span>
-                      </span>
-                    </a>
                   )}
 
-                  {extraAttachments.length > 0 && (
-                    <span className="inline-flex items-center min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] font-semibold text-slate-600">
-                      +{extraAttachments.length} Lampiran Pendukung
-                    </span>
+                  {item.catatanAdmin && (
+                    <div
+                      className={`flex items-start gap-2 text-xs px-3 py-2.5 rounded-xl border ${
+                        item.status === "PERLU_REVISI"
+                          ? "bg-rose-50 border-rose-200 text-rose-800"
+                          : "bg-gov-50 border-gov-100 text-gov-900"
+                      }`}
+                    >
+                      <MessageSquareText className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <div>
+                        <span className="font-bold">Catatan Kelurahan:</span>{" "}
+                        {item.catatanAdmin}
+                      </div>
+                    </div>
+                  )}
+
+                  {primaryPhoto && (
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <a
+                        href={primaryPhoto.secureUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-2 min-h-[38px] text-xs text-slate-700 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-xl border border-slate-200 font-medium transition"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span className="truncate max-w-[200px]">
+                          {primaryPhoto.fileName}
+                        </span>
+                        <ExternalLink className="w-3 h-3 text-slate-500 shrink-0" />
+                      </a>
+                      {item.photos.length > 1 && (
+                        <span className="text-[11px] font-semibold text-slate-500">
+                          +{item.photos.length - 1} foto tambahan
+                        </span>
+                      )}
+                    </div>
                   )}
                 </div>
-              </div>
 
-              <div className="shrink-0 w-full md:w-auto pt-1 md:pt-0">
-                <button
-                  type="button"
-                  onClick={() => setSelectedDetail(item)}
-                  className="w-full sm:w-auto min-h-[40px] px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-sm transition flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Eye className="w-3.5 h-3.5" />
-                  <span>Detail Register</span>
-                </button>
+                <div className="shrink-0 w-full md:w-auto pt-1 md:pt-0">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDetail(item)}
+                    className="w-full sm:w-auto min-h-[40px] px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-sm transition flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Detail Register</span>
+                  </button>
+                </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })
+        )}
+      </div>
+
+      {/* Pagination Bar */}
+      <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
+        <span>
+          Menampilkan <strong>{proposals.length}</strong> dari{" "}
+          <strong>{meta.totalItems}</strong> usulan (Halaman{" "}
+          <strong>{meta.page}</strong> / {meta.totalPages})
+        </span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={!meta.hasPrevPage || loading}
+            onClick={() => fetchPage(meta.page - 1, search, statusFilter)}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed font-semibold"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+            <span>Sebelumnya</span>
+          </button>
+          <button
+            type="button"
+            disabled={!meta.hasNextPage || loading}
+            onClick={() => fetchPage(meta.page + 1, search, statusFilter)}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed font-semibold"
+          >
+            <span>Berikutnya</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
       </div>
 
       {/* Modal Detail Register */}
       <Modal
         open={Boolean(selectedDetail)}
         onClose={() => setSelectedDetail(null)}
-        title={selectedDetail?.nomorRegister || "Detail Berkas"}
+        title={selectedDetail?.nomorRegister || "Detail Usulan"}
         subtitle={
           selectedDetail
             ? `Dikirim ${formatTanggalIndonesia(selectedDetail.createdAt)} • Detail Usulan Musrenbang`
             : undefined
         }
-        icon={<FileText className="w-5 h-5 text-amber-400" />}
+        icon={<ImageIcon className="w-5 h-5 text-amber-400" />}
       >
         {selectedDetail && (
           <div className="space-y-4 text-sm">
@@ -276,7 +368,7 @@ export function ProposalHistoryTable({
 
             <div>
               <div className="text-xs text-slate-500">
-                Judul Rencana Pembangunan
+                Permasalahan / Judul Usulan
               </div>
               <div className="font-bold text-slate-900 text-base mt-0.5">
                 {selectedDetail.judul}
@@ -284,26 +376,28 @@ export function ProposalHistoryTable({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200/80">
-              <div>
+              <div className="sm:col-span-2">
                 <div className="text-[11px] text-slate-500">Kategori</div>
                 <div className="font-semibold text-slate-800 text-xs mt-0.5">
                   {selectedDetail.kategori}
                 </div>
               </div>
-              <div>
-                <div className="text-[11px] text-slate-500">
-                  Estimasi Anggaran
-                </div>
-                <div className="font-bold text-emerald-700 text-xs mt-0.5">
-                  {formatRupiah(selectedDetail.estimasiAnggaran)}
+              <div className="sm:col-span-2">
+                <div className="text-[11px] text-slate-500">Alamat Lokasi</div>
+                <div className="font-semibold text-slate-800 text-xs mt-0.5">
+                  {selectedDetail.alamatLokasi}
                 </div>
               </div>
-              <div className="sm:col-span-2">
-                <div className="text-[11px] text-slate-500">
-                  Lokasi &amp; Volume/Dimensi
-                </div>
+              <div>
+                <div className="text-[11px] text-slate-500">Volume / Satuan</div>
                 <div className="font-semibold text-slate-800 text-xs mt-0.5">
-                  {selectedDetail.lokasi}
+                  {selectedDetail.volumeSatuan}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-500">Dimensi</div>
+                <div className="font-semibold text-slate-800 text-xs mt-0.5">
+                  {selectedDetail.dimensi}
                 </div>
               </div>
             </div>
@@ -330,66 +424,29 @@ export function ProposalHistoryTable({
 
             <div className="space-y-2 pt-1">
               <div className="text-xs font-bold text-slate-700">
-                Seluruh Berkas Lampiran Terdaftar:
+                Foto Lokasi Usulan ({selectedDetail.photos.length} Foto):
               </div>
-
-              {(selectedDetail.attachments.length > 0
-                ? selectedDetail.attachments
-                : [
-                    {
-                      id: "main",
-                      kind: "PROPOSAL" as const,
-                      fileName: selectedDetail.fileName,
-                      filePath: selectedDetail.filePath,
-                      fileMimeType: selectedDetail.fileMimeType,
-                    },
-                    ...(selectedDetail.fotoPath && selectedDetail.fotoName
-                      ? [
-                          {
-                            id: "foto",
-                            kind: "FOTO" as const,
-                            fileName: selectedDetail.fotoName,
-                            filePath: selectedDetail.fotoPath,
-                            fileMimeType:
-                              selectedDetail.fotoMimeType || "image/jpeg",
-                          },
-                        ]
-                      : []),
-                  ]
-              ).map((att) => (
-                <div
-                  key={att.id}
-                  className="flex flex-col sm:flex-row sm:items-center justify-between p-2.5 rounded-xl border border-slate-200 bg-white gap-2"
-                >
-                  <div className="flex items-center gap-2 text-xs font-semibold text-gov-900 min-w-0">
-                    {att.kind === "FOTO" ? (
-                      <ImageIcon className="w-4 h-4 text-emerald-600 shrink-0" />
-                    ) : (
-                      <FileText className="w-4 h-4 text-rose-600 shrink-0" />
-                    )}
-                    <span className="truncate">{att.fileName}</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {(att.fileMimeType === "application/pdf" ||
-                      att.fileMimeType.startsWith("image/")) && (
-                      <a
-                        href={getProposalFileHref(att.filePath, "preview")}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold"
-                      >
-                        Lihat
-                      </a>
-                    )}
-                    <a
-                      href={getProposalFileHref(att.filePath, "download")}
-                      className="px-2.5 py-1.5 rounded-lg bg-gov-900 hover:bg-gov-800 text-white text-xs font-semibold"
-                    >
-                      Unduh
-                    </a>
-                  </div>
-                </div>
-              ))}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {selectedDetail.photos.map((photo) => (
+                  <a
+                    key={photo.id}
+                    href={photo.secureUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="group block rounded-xl border border-slate-200 overflow-hidden bg-slate-50 hover:border-gov-700 transition"
+                  >
+                    <img
+                      src={getOptimizedPhotoUrl(photo.secureUrl, 500)}
+                      alt={photo.fileName}
+                      className="w-full h-36 object-cover"
+                    />
+                    <div className="p-2 text-[11px] font-semibold text-gov-900 flex items-center justify-between gap-2 bg-white">
+                      <span className="truncate">{photo.fileName}</span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0 text-slate-400 group-hover:text-gov-900" />
+                    </div>
+                  </a>
+                ))}
+              </div>
             </div>
 
             {selectedDetail.status === "PERLU_REVISI" && (
@@ -399,7 +456,7 @@ export function ProposalHistoryTable({
                   className="w-full inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-sm transition"
                 >
                   <Pencil className="w-4 h-4" />
-                  <span>Perbaiki / Revisi Berkas Ini</span>
+                  <span>Perbaiki / Revisi Usulan Ini</span>
                 </Link>
               </div>
             )}
@@ -407,7 +464,7 @@ export function ProposalHistoryTable({
         )}
       </Modal>
 
-      {/* Modal Bukti Register Resmi (Khusus Status DITERIMA - Read-Only & Terkunci) */}
+      {/* Modal Bukti Register Resmi (Khusus Status DITERIMA) */}
       <Modal
         open={Boolean(selectedProof)}
         onClose={() => setSelectedProof(null)}
@@ -473,22 +530,30 @@ export function ProposalHistoryTable({
                 </span>
               </div>
               <div className="pt-2 border-t border-slate-200">
-                <div className="text-slate-500 mb-0.5">Judul Pembangunan</div>
+                <div className="text-slate-500 mb-0.5">Permasalahan / Usulan</div>
                 <div className="font-bold text-slate-900 text-sm">
                   {selectedProof.judul}
                 </div>
               </div>
               <div>
-                <div className="text-slate-500 mb-0.5">Lokasi &amp; Dimensi</div>
+                <div className="text-slate-500 mb-0.5">Alamat</div>
                 <div className="font-semibold text-slate-800">
-                  {selectedProof.lokasi}
+                  {selectedProof.alamatLokasi}
                 </div>
               </div>
-              <div className="flex justify-between gap-2 pt-1">
-                <span className="text-slate-500">Estimasi Anggaran</span>
-                <span className="font-extrabold text-emerald-700 text-sm">
-                  {formatRupiah(selectedProof.estimasiAnggaran)}
-                </span>
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <div>
+                  <div className="text-slate-500 mb-0.5">Volume / Satuan</div>
+                  <div className="font-semibold text-slate-800">
+                    {selectedProof.volumeSatuan}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-slate-500 mb-0.5">Dimensi</div>
+                  <div className="font-semibold text-slate-800">
+                    {selectedProof.dimensi}
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -498,16 +563,6 @@ export function ProposalHistoryTable({
                 <p className="leading-relaxed">{selectedProof.catatanAdmin}</p>
               </div>
             )}
-
-            <div className="flex flex-col sm:flex-row justify-end gap-2 pt-2">
-              <a
-                href={getProposalFileHref(selectedProof.filePath, "download")}
-                className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 rounded-xl bg-gov-900 hover:bg-gov-800 text-white text-xs font-bold w-full sm:w-auto"
-              >
-                <FileDown className="w-4 h-4 text-amber-400" />
-                <span>Unduh File Proposal Terdaftar</span>
-              </a>
-            </div>
           </div>
         )}
       </Modal>

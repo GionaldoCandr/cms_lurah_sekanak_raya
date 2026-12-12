@@ -4,8 +4,9 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DATABASE_URL_UNPOOLED")
 }
 
 enum Role {
@@ -19,66 +20,104 @@ enum ProposalStatus {
   PERLU_REVISI
 }
 
-enum AttachmentKind {
-  PROPOSAL
-  FOTO
-  PENDUKUNG
+enum AuditAction {
+  LOGIN_SUCCESS
+  LOGIN_FAILED
+  LOGOUT
+  PROPOSAL_CREATED
+  PROPOSAL_VERIFIED
+  PROPOSAL_REVISED
+  PROPOSAL_EXPORTED
+  USER_CREATED
+  USER_UPDATED
+  PASSWORD_RESET
+  USER_STATUS_CHANGED
+  USER_DELETED
 }
 
 model User {
-  id           String     @id @default(cuid())
-  username     String     @unique
-  passwordHash String
-  role         Role       @default(RT_RW)
-  wilayah      String
-  namaKetua    String
-  noHp         String?
-  isActive     Boolean    @default(true)
-  proposals    Proposal[]
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
+  id                 String     @id @default(cuid())
+  username           String     @unique
+  usernameNormalized String     @unique
+  passwordHash       String
+  role               Role       @default(RT_RW)
+  wilayah            String
+  namaKetua          String
+  noHp               String?
+  isActive           Boolean    @default(true)
+  tokenVersion       Int        @default(1)
+  proposals          Proposal[] @relation("ProposalAuthor")
+  verifiedProposals  Proposal[] @relation("ProposalVerifier")
+  auditLogs          AuditLog[]
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
 
   @@index([role])
 }
 
 model Proposal {
-  id               String               @id @default(cuid())
-  nomorRegister    String               @unique
-  judul            String
-  kategori         String
-  lokasi           String
-  estimasiAnggaran Float
-  deskripsi        String
-  fileName         String
-  filePath         String
-  fileMimeType     String
-  fotoName         String?
-  fotoPath         String?
-  fotoMimeType     String?
-  status           ProposalStatus       @default(MENUNGGU_VERIFIKASI)
-  catatanAdmin     String?
-  revisedAt        DateTime?
-  userId           String
-  user             User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
-  attachments      ProposalAttachment[]
-  createdAt        DateTime             @default(now())
-  updatedAt        DateTime             @updatedAt
+  id            String          @id @default(cuid())
+  nomorRegister String          @unique
+  tahunAnggaran Int             @default(2026)
+  judul         String
+  kategori      String
+  alamatLokasi  String
+  volumeSatuan  String
+  dimensi       String
+  deskripsi     String
+  status        ProposalStatus  @default(MENUNGGU_VERIFIKASI)
+  catatanAdmin  String?
+  verifiedAt    DateTime?
+  verifiedById  String?
+  verifiedBy    User?           @relation("ProposalVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+  revisedAt     DateTime?
+  userId        String
+  user          User            @relation("ProposalAuthor", fields: [userId], references: [id], onDelete: Cascade)
+  photos        ProposalPhoto[]
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
 
-  @@index([userId])
-  @@index([status])
-  @@index([createdAt])
+  @@index([tahunAnggaran, status, createdAt(sort: Desc)])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([status, createdAt(sort: Desc)])
+  @@index([kategori])
+  @@index([createdAt(sort: Desc)])
 }
 
-model ProposalAttachment {
-  id           String         @id @default(cuid())
-  proposalId   String
-  proposal     Proposal       @relation(fields: [proposalId], references: [id], onDelete: Cascade)
-  kind         AttachmentKind @default(PENDUKUNG)
-  fileName     String
-  filePath     String
-  fileMimeType String
-  fileSize     Int            @default(0)
-  createdAt    DateTime       @default(now())
+model ProposalPhoto {
+  id                 String   @id @default(cuid())
+  proposalId         String
+  proposal           Proposal @relation(fields: [proposalId], references: [id], onDelete: Cascade)
+  cloudinaryPublicId String
+  secureUrl          String
+  fileName           String
+  mimeType           String
+  bytes              Int      @default(0)
+  width              Int?
+  height             Int?
+  isPrimary          Boolean  @default(false)
+  createdAt          DateTime @default(now())
 
   @@index([proposalId])
+}
+
+model AuditLog {
+  id         String      @id @default(cuid())
+  actorId    String?
+  actor      User?       @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  actorName  String
+  actorRole  String
+  action     AuditAction
+  entityType String
+  entityId   String?
+  summary    String
+  metadata   Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime    @default(now())
+
+  @@index([createdAt(sort: Desc)])
+  @@index([actorId])
+  @@index([action, createdAt(sort: Desc)])
+  @@index([entityType, entityId])
 }

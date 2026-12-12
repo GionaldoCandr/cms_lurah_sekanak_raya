@@ -1,5 +1,8 @@
-import { AttachmentKind, Prisma, type ProposalStatus } from "@prisma/client";
+import { Prisma, type ProposalStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import type { UploadedPhotoInput } from "@/lib/validations/proposal.schema";
+import { writeAuditLog } from "./audit.service";
+import type { ActorContext } from "./user.service";
 
 export interface PublicStatsSummary {
   totalWilayah: number;
@@ -7,21 +10,38 @@ export interface PublicStatsSummary {
   terverifikasi: number;
   menunggu: number;
   revisi: number;
-  totalAnggaran: number;
+}
+
+export interface PaginationMeta {
+  page: number;
+  limit: number;
+  totalItems: number;
+  totalPages: number;
+  hasNextPage: boolean;
+  hasPrevPage: boolean;
+}
+
+function buildPaginationMeta(page: number, limit: number, totalItems: number): PaginationMeta {
+  const totalPages = Math.max(1, Math.ceil(totalItems / limit));
+  return {
+    page,
+    limit,
+    totalItems,
+    totalPages,
+    hasNextPage: page < totalPages,
+    hasPrevPage: page > 1,
+  };
 }
 
 export async function getPublicProposalStats(): Promise<PublicStatsSummary> {
   try {
-    const [totalWilayah, grouped, budgetAgg] = await Promise.all([
+    const [totalWilayah, grouped] = await Promise.all([
       prisma.user.count({
         where: { role: "RT_RW", isActive: true },
       }),
       prisma.proposal.groupBy({
         by: ["status"],
         _count: { _all: true },
-      }),
-      prisma.proposal.aggregate({
-        _sum: { estimasiAnggaran: true },
       }),
     ]);
 
@@ -43,7 +63,6 @@ export async function getPublicProposalStats(): Promise<PublicStatsSummary> {
       terverifikasi: counts.DITERIMA,
       menunggu: counts.MENUNGGU_VERIFIKASI,
       revisi: counts.PERLU_REVISI,
-      totalAnggaran: budgetAgg._sum.estimasiAnggaran ?? 0,
     };
   } catch {
     return {
@@ -52,65 +71,242 @@ export async function getPublicProposalStats(): Promise<PublicStatsSummary> {
       terverifikasi: 0,
       menunggu: 0,
       revisi: 0,
-      totalAnggaran: 0,
     };
   }
 }
 
-export async function getProposalsForUser(userId: string) {
-  const proposals = await prisma.proposal.findMany({
-    where: { userId },
-    orderBy: { createdAt: "desc" },
-    include: {
-      user: {
-        select: {
-          id: true,
-          username: true,
-          wilayah: true,
-          namaKetua: true,
+export async function getProposalsForUser(
+  userId: string,
+  options?: { page?: number; limit?: number; status?: string; search?: string }
+) {
+  const page = Math.max(1, options?.page ?? 1);
+  const limit = Math.min(100, Math.max(1, options?.limit ?? 10));
+  const status = options?.status?.trim();
+  const search = options?.search?.trim();
+
+  const where: Prisma.ProposalWhereInput = { userId };
+
+  if (
+    status === "MENUNGGU_VERIFIKASI" ||
+    status === "DITERIMA" ||
+    status === "PERLU_REVISI"
+  ) {
+    where.status = status;
+  }
+
+  if (search) {
+    where.OR = [
+      { nomorRegister: { contains: search, mode: "insensitive" } },
+      { judul: { contains: search, mode: "insensitive" } },
+      { alamatLokasi: { contains: search, mode: "insensitive" } },
+      { volumeSatuan: { contains: search, mode: "insensitive" } },
+      { dimensi: { contains: search, mode: "insensitive" } },
+      { kategori: { contains: search, mode: "insensitive" } },
+    ];
+  }
+
+  const [proposals, totalItems, statusCounts] = await Promise.all([
+    prisma.proposal.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      skip: (page - 1) * limit,
+      take: limit,
+      include: {
+        user: {
+          select: {
+            id: true,
+            username: true,
+            wilayah: true,
+            namaKetua: true,
+          },
+        },
+        photos: {
+          orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
         },
       },
-      attachments: {
-        orderBy: { createdAt: "asc" },
-      },
-    },
-  });
+    }),
+    prisma.proposal.count({ where }),
+    prisma.proposal.groupBy({
+      by: ["status"],
+      where: { userId },
+      _count: { _all: true },
+    }),
+  ]);
+
+  const counts: Record<ProposalStatus, number> = {
+    MENUNGGU_VERIFIKASI: 0,
+    DITERIMA: 0,
+    PERLU_REVISI: 0,
+  };
+  for (const row of statusCounts) {
+    counts[row.status] = row._count._all;
+  }
 
   const summary = {
-    total: proposals.length,
-    diterima: proposals.filter((p) => p.status === "DITERIMA").length,
-    menunggu: proposals.filter((p) => p.status === "MENUNGGU_VERIFIKASI").length,
-    revisi: proposals.filter((p) => p.status === "PERLU_REVISI").length,
-    totalAnggaran: proposals.reduce((sum, p) => sum + p.estimasiAnggaran, 0),
+    total: counts.MENUNGGU_VERIFIKASI + counts.DITERIMA + counts.PERLU_REVISI,
+    diterima: counts.DITERIMA,
+    menunggu: counts.MENUNGGU_VERIFIKASI,
+    revisi: counts.PERLU_REVISI,
   };
 
-  return { proposals, summary };
+  return {
+    proposals,
+    meta: buildPaginationMeta(page, limit, totalItems),
+    summary,
+  };
 }
 
-export async function listProposalsForAdmin(filters?: {
+function buildAdminProposalWhere(filters?: {
   search?: string;
   status?: string;
   wilayahUsername?: string;
-}) {
+  tahun?: string;
+  dateFrom?: string;
+  dateTo?: string;
+}): Prisma.ProposalWhereInput {
   const search = filters?.search?.trim();
   const status = filters?.status?.trim();
   const wilayahUsername = filters?.wilayahUsername?.trim();
+  const tahun = filters?.tahun?.trim();
+  const dateFrom = filters?.dateFrom?.trim();
+  const dateTo = filters?.dateTo?.trim();
 
   const where: Prisma.ProposalWhereInput = {};
 
-  if (status && status !== "ALL") {
-    if (status === "MENUNGGU_VERIFIKASI" || status === "DITERIMA" || status === "PERLU_REVISI") {
-      where.status = status;
+  if (
+    status === "MENUNGGU_VERIFIKASI" ||
+    status === "DITERIMA" ||
+    status === "PERLU_REVISI"
+  ) {
+    where.status = status;
+  }
+
+  if (tahun && tahun !== "ALL") {
+    const parsedYear = Number.parseInt(tahun, 10);
+    if (!Number.isNaN(parsedYear) && parsedYear >= 2020 && parsedYear <= 2100) {
+      where.tahunAnggaran = parsedYear;
+    }
+  }
+
+  if (dateFrom || dateTo) {
+    const createdAtFilter: Prisma.DateTimeFilter = {};
+    if (dateFrom) {
+      const start = new Date(`${dateFrom}T00:00:00.000Z`);
+      if (!Number.isNaN(start.getTime())) createdAtFilter.gte = start;
+    }
+    if (dateTo) {
+      const end = new Date(`${dateTo}T23:59:59.999Z`);
+      if (!Number.isNaN(end.getTime())) createdAtFilter.lte = end;
+    }
+    if (createdAtFilter.gte || createdAtFilter.lte) {
+      where.createdAt = createdAtFilter;
     }
   }
 
   if (wilayahUsername && wilayahUsername !== "ALL") {
     where.user = {
-      username: wilayahUsername,
+      usernameNormalized: wilayahUsername.toLowerCase(),
     };
   }
 
-  const items = await prisma.proposal.findMany({
+  if (search) {
+    where.OR = [
+      { nomorRegister: { contains: search, mode: "insensitive" } },
+      { judul: { contains: search, mode: "insensitive" } },
+      { alamatLokasi: { contains: search, mode: "insensitive" } },
+      { volumeSatuan: { contains: search, mode: "insensitive" } },
+      { dimensi: { contains: search, mode: "insensitive" } },
+      { kategori: { contains: search, mode: "insensitive" } },
+      { user: { username: { contains: search, mode: "insensitive" } } },
+      { user: { wilayah: { contains: search, mode: "insensitive" } } },
+      { user: { namaKetua: { contains: search, mode: "insensitive" } } },
+    ];
+  }
+
+  return where;
+}
+
+export async function listAvailableProposalYears(): Promise<number[]> {
+  const currentYear = new Date().getFullYear();
+  try {
+    const rows = await prisma.proposal.findMany({
+      distinct: ["tahunAnggaran"],
+      select: { tahunAnggaran: true },
+      orderBy: { tahunAnggaran: "desc" },
+    });
+    const set = new Set<number>([currentYear, ...rows.map((r) => r.tahunAnggaran)]);
+    return Array.from(set).sort((a, b) => b - a);
+  } catch {
+    return [currentYear];
+  }
+}
+
+export async function listProposalsForAdmin(filters?: {
+  page?: number;
+  limit?: number;
+  search?: string;
+  status?: string;
+  wilayahUsername?: string;
+  tahun?: string;
+  dateFrom?: string;
+  dateTo?: string;
+}) {
+  const page = Math.max(1, filters?.page ?? 1);
+  const limit = Math.min(100, Math.max(1, filters?.limit ?? 15));
+  const where = buildAdminProposalWhere(filters);
+
+  const [proposals, totalItems] = await prisma.$transaction([
+    prisma.proposal.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      skip: (page - 1) * limit,
+      take: limit,
+      include: {
+        user: {
+          select: {
+            id: true,
+            username: true,
+            wilayah: true,
+            namaKetua: true,
+            noHp: true,
+          },
+        },
+        photos: {
+          orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+        },
+      },
+    }),
+    prisma.proposal.count({ where }),
+  ]);
+
+  return {
+    proposals,
+    meta: buildPaginationMeta(page, limit, totalItems),
+  };
+}
+
+export async function listProposalsForExport(filters?: {
+  search?: string;
+  wilayahUsername?: string;
+  tahun?: string;
+  dateFrom?: string;
+  dateTo?: string;
+}) {
+  // Penjaga default: jika parameter tahun tidak dikirim, kunci ke tahun berjalan
+  const effectiveYear =
+    filters?.tahun !== undefined
+      ? filters.tahun
+      : String(new Date().getFullYear());
+
+  const where = buildAdminProposalWhere({
+    search: filters?.search,
+    status: "DITERIMA",
+    wilayahUsername: filters?.wilayahUsername,
+    tahun: effectiveYear,
+    dateFrom: filters?.dateFrom,
+    dateTo: filters?.dateTo,
+  });
+  return prisma.proposal.findMany({
     where,
     orderBy: { createdAt: "desc" },
     include: {
@@ -123,31 +319,15 @@ export async function listProposalsForAdmin(filters?: {
           noHp: true,
         },
       },
-      attachments: {
-        orderBy: { createdAt: "asc" },
+      photos: {
+        orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
       },
     },
   });
-
-  if (!search) {
-    return items;
-  }
-
-  const q = search.toLowerCase();
-  return items.filter(
-    (item) =>
-      item.nomorRegister.toLowerCase().includes(q) ||
-      item.judul.toLowerCase().includes(q) ||
-      item.lokasi.toLowerCase().includes(q) ||
-      item.kategori.toLowerCase().includes(q) ||
-      item.user.username.toLowerCase().includes(q) ||
-      item.user.wilayah.toLowerCase().includes(q) ||
-      item.user.namaKetua.toLowerCase().includes(q)
-  );
 }
 
 export async function getAdminMonitoringOverview() {
-  const [rtUsers, allProposals] = await Promise.all([
+  const [rtUsers, statusGroups, recentProposals] = await Promise.all([
     prisma.user.findMany({
       where: { role: "RT_RW" },
       orderBy: { username: "asc" },
@@ -162,14 +342,18 @@ export async function getAdminMonitoringOverview() {
           select: {
             id: true,
             status: true,
-            estimasiAnggaran: true,
             createdAt: true,
           },
           orderBy: { createdAt: "desc" },
         },
       },
     }),
+    prisma.proposal.groupBy({
+      by: ["status"],
+      _count: { _all: true },
+    }),
     prisma.proposal.findMany({
+      take: 6,
       orderBy: { createdAt: "desc" },
       include: {
         user: {
@@ -187,7 +371,6 @@ export async function getAdminMonitoringOverview() {
   const rtParticipation = rtUsers.map((rt) => {
     const count = rt.proposals.length;
     const acceptedCount = rt.proposals.filter((p) => p.status === "DITERIMA").length;
-    const totalBudget = rt.proposals.reduce((sum, p) => sum + p.estimasiAnggaran, 0);
     return {
       id: rt.id,
       username: rt.username,
@@ -198,7 +381,6 @@ export async function getAdminMonitoringOverview() {
       hasSubmitted: count > 0,
       proposalCount: count,
       acceptedCount,
-      totalBudget,
       lastSubmittedAt: rt.proposals[0]?.createdAt ?? null,
     };
   });
@@ -207,12 +389,21 @@ export async function getAdminMonitoringOverview() {
   const submittedRtCount = activeRtList.filter((rt) => rt.hasSubmitted).length;
   const pendingRtCount = activeRtList.length - submittedRtCount;
 
+  const counts: Record<ProposalStatus, number> = {
+    MENUNGGU_VERIFIKASI: 0,
+    DITERIMA: 0,
+    PERLU_REVISI: 0,
+  };
+  for (const row of statusGroups) {
+    counts[row.status] = row._count._all;
+  }
+
   const stats = {
-    totalProposals: allProposals.length,
-    diterimaCount: allProposals.filter((p) => p.status === "DITERIMA").length,
-    menungguCount: allProposals.filter((p) => p.status === "MENUNGGU_VERIFIKASI").length,
-    revisiCount: allProposals.filter((p) => p.status === "PERLU_REVISI").length,
-    totalBudget: allProposals.reduce((sum, p) => sum + p.estimasiAnggaran, 0),
+    totalProposals:
+      counts.MENUNGGU_VERIFIKASI + counts.DITERIMA + counts.PERLU_REVISI,
+    diterimaCount: counts.DITERIMA,
+    menungguCount: counts.MENUNGGU_VERIFIKASI,
+    revisiCount: counts.PERLU_REVISI,
     totalRtCount: activeRtList.length,
     submittedRtCount,
     pendingRtCount,
@@ -221,37 +412,26 @@ export async function getAdminMonitoringOverview() {
   return {
     stats,
     rtParticipation,
-    recentProposals: allProposals.slice(0, 6),
+    recentProposals,
   };
-}
-
-export interface AttachmentInput {
-  kind: AttachmentKind;
-  fileName: string;
-  filePath: string;
-  fileMimeType: string;
-  fileSize: number;
 }
 
 export interface CreateProposalPayload {
   userId: string;
   judul: string;
   kategori: string;
-  lokasi: string;
-  estimasiAnggaran: number;
+  alamatLokasi: string;
+  volumeSatuan: string;
+  dimensi: string;
   deskripsi: string;
-  fileName: string;
-  filePath: string;
-  fileMimeType: string;
-  fileSize?: number;
-  fotoName: string;
-  fotoPath: string;
-  fotoMimeType: string;
-  fotoSize?: number;
-  extraAttachments?: AttachmentInput[];
+  primaryPhoto: UploadedPhotoInput;
+  extraPhotos?: UploadedPhotoInput[];
 }
 
-export async function createProposalWithRegisterNumber(data: CreateProposalPayload) {
+export async function createProposalWithRegisterNumber(
+  data: CreateProposalPayload,
+  actor?: ActorContext
+) {
   const year = new Date().getFullYear();
   const prefix = `REG-${year}-`;
 
@@ -275,42 +455,43 @@ export async function createProposalWithRegisterNumber(data: CreateProposalPaylo
 
         const nomorRegister = `${prefix}${String(nextSeq).padStart(3, "0")}`;
 
-        const attachmentRows: AttachmentInput[] = [
+        const photoRows = [
           {
-            kind: AttachmentKind.PROPOSAL,
-            fileName: data.fileName,
-            filePath: data.filePath,
-            fileMimeType: data.fileMimeType,
-            fileSize: data.fileSize ?? 0,
+            cloudinaryPublicId: data.primaryPhoto.cloudinaryPublicId,
+            secureUrl: data.primaryPhoto.secureUrl,
+            fileName: data.primaryPhoto.fileName,
+            mimeType: data.primaryPhoto.mimeType,
+            bytes: data.primaryPhoto.bytes,
+            width: data.primaryPhoto.width ?? null,
+            height: data.primaryPhoto.height ?? null,
+            isPrimary: true,
           },
-          {
-            kind: AttachmentKind.FOTO,
-            fileName: data.fotoName,
-            filePath: data.fotoPath,
-            fileMimeType: data.fotoMimeType,
-            fileSize: data.fotoSize ?? 0,
-          },
-          ...(data.extraAttachments ?? []),
+          ...(data.extraPhotos ?? []).map((photo) => ({
+            cloudinaryPublicId: photo.cloudinaryPublicId,
+            secureUrl: photo.secureUrl,
+            fileName: photo.fileName,
+            mimeType: photo.mimeType,
+            bytes: photo.bytes,
+            width: photo.width ?? null,
+            height: photo.height ?? null,
+            isPrimary: false,
+          })),
         ];
 
-        return tx.proposal.create({
+        const created = await tx.proposal.create({
           data: {
             nomorRegister,
+            tahunAnggaran: year,
             judul: data.judul,
             kategori: data.kategori,
-            lokasi: data.lokasi,
-            estimasiAnggaran: data.estimasiAnggaran,
+            alamatLokasi: data.alamatLokasi,
+            volumeSatuan: data.volumeSatuan,
+            dimensi: data.dimensi,
             deskripsi: data.deskripsi,
-            fileName: data.fileName,
-            filePath: data.filePath,
-            fileMimeType: data.fileMimeType,
-            fotoName: data.fotoName,
-            fotoPath: data.fotoPath,
-            fotoMimeType: data.fotoMimeType,
             status: "MENUNGGU_VERIFIKASI",
             userId: data.userId,
-            attachments: {
-              create: attachmentRows,
+            photos: {
+              create: photoRows,
             },
           },
           include: {
@@ -322,11 +503,35 @@ export async function createProposalWithRegisterNumber(data: CreateProposalPaylo
                 namaKetua: true,
               },
             },
-            attachments: {
-              orderBy: { createdAt: "asc" },
+            photos: {
+              orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
             },
           },
         });
+
+        if (actor) {
+          await writeAuditLog(
+            {
+              actorId: actor.userId,
+              actorName: actor.username,
+              actorRole: actor.role,
+              action: "PROPOSAL_CREATED",
+              entityType: "Proposal",
+              entityId: created.id,
+              summary: `${actor.username} mengirim usulan baru ${created.nomorRegister}: "${created.judul}".`,
+              metadata: {
+                nomorRegister: created.nomorRegister,
+                kategori: created.kategori,
+                photoCount: created.photos.length,
+              },
+              ipAddress: actor.ipAddress,
+              userAgent: actor.userAgent,
+            },
+            tx
+          );
+        }
+
+        return created;
       });
     } catch (error) {
       if (
@@ -346,36 +551,27 @@ export async function createProposalWithRegisterNumber(data: CreateProposalPaylo
 export interface ReviseProposalPayload {
   judul: string;
   kategori: string;
-  lokasi: string;
-  estimasiAnggaran: number;
+  alamatLokasi: string;
+  volumeSatuan: string;
+  dimensi: string;
   deskripsi: string;
-  replaceFile?: {
-    fileName: string;
-    filePath: string;
-    fileMimeType: string;
-    fileSize: number;
-  } | null;
-  replaceFoto?: {
-    fileName: string;
-    filePath: string;
-    fileMimeType: string;
-    fileSize: number;
-  } | null;
-  additionalFiles?: AttachmentInput[];
-  removeAttachmentIds?: string[];
+  replacePrimaryPhoto?: UploadedPhotoInput | null;
+  addExtraPhotos?: UploadedPhotoInput[];
+  removePhotoIds?: string[];
 }
 
 export async function reviseProposalByRt(
   id: string,
   userId: string,
-  input: ReviseProposalPayload
+  input: ReviseProposalPayload,
+  actor?: ActorContext
 ) {
   return prisma.$transaction(async (tx) => {
     const existing = await tx.proposal.findUnique({
       where: { id },
       include: {
-        attachments: {
-          orderBy: { createdAt: "asc" },
+        photos: {
+          orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
         },
       },
     });
@@ -394,146 +590,77 @@ export async function reviseProposalByRt(
       );
     }
 
-    const obsoleteDiskPaths: string[] = [];
+    const obsoleteCloudinaryIds: string[] = [];
 
-    const removeSet = new Set(input.removeAttachmentIds ?? []);
+    // 1. Remove selected extra (non-primary) photos
+    const removeSet = new Set(input.removePhotoIds ?? []);
     if (removeSet.size > 0) {
-      const toRemove = existing.attachments.filter(
-        (att) => removeSet.has(att.id) && att.kind === AttachmentKind.PENDUKUNG
+      const toRemove = existing.photos.filter(
+        (photo) => removeSet.has(photo.id) && !photo.isPrimary
       );
       if (toRemove.length > 0) {
-        await tx.proposalAttachment.deleteMany({
+        await tx.proposalPhoto.deleteMany({
           where: {
-            id: { in: toRemove.map((a) => a.id) },
+            id: { in: toRemove.map((p) => p.id) },
             proposalId: existing.id,
           },
         });
-        for (const att of toRemove) {
-          obsoleteDiskPaths.push(att.filePath);
+        for (const p of toRemove) {
+          obsoleteCloudinaryIds.push(p.cloudinaryPublicId);
         }
       }
     }
 
-    let nextFileName = existing.fileName;
-    let nextFilePath = existing.filePath;
-    let nextFileMimeType = existing.fileMimeType;
-
-    if (input.replaceFile) {
-      const oldProposalAtts = existing.attachments.filter(
-        (a) => a.kind === AttachmentKind.PROPOSAL
-      );
-      if (oldProposalAtts.length > 0) {
-        await tx.proposalAttachment.deleteMany({
-          where: { id: { in: oldProposalAtts.map((a) => a.id) } },
+    // 2. Replace primary photo if requested
+    if (input.replacePrimaryPhoto) {
+      const oldPrimaryPhotos = existing.photos.filter((p) => p.isPrimary);
+      if (oldPrimaryPhotos.length > 0) {
+        await tx.proposalPhoto.deleteMany({
+          where: { id: { in: oldPrimaryPhotos.map((p) => p.id) } },
         });
-      }
-      if (existing.filePath) {
-        obsoleteDiskPaths.push(existing.filePath);
+        for (const old of oldPrimaryPhotos) {
+          obsoleteCloudinaryIds.push(old.cloudinaryPublicId);
+        }
       }
 
-      nextFileName = input.replaceFile.fileName;
-      nextFilePath = input.replaceFile.filePath;
-      nextFileMimeType = input.replaceFile.fileMimeType;
-
-      await tx.proposalAttachment.create({
+      await tx.proposalPhoto.create({
         data: {
           proposalId: existing.id,
-          kind: AttachmentKind.PROPOSAL,
-          fileName: input.replaceFile.fileName,
-          filePath: input.replaceFile.filePath,
-          fileMimeType: input.replaceFile.fileMimeType,
-          fileSize: input.replaceFile.fileSize,
-        },
-      });
-    } else if (
-      existing.attachments.every((a) => a.kind !== AttachmentKind.PROPOSAL) &&
-      existing.filePath
-    ) {
-      await tx.proposalAttachment.create({
-        data: {
-          proposalId: existing.id,
-          kind: AttachmentKind.PROPOSAL,
-          fileName: existing.fileName,
-          filePath: existing.filePath,
-          fileMimeType: existing.fileMimeType,
-          fileSize: 0,
+          cloudinaryPublicId: input.replacePrimaryPhoto.cloudinaryPublicId,
+          secureUrl: input.replacePrimaryPhoto.secureUrl,
+          fileName: input.replacePrimaryPhoto.fileName,
+          mimeType: input.replacePrimaryPhoto.mimeType,
+          bytes: input.replacePrimaryPhoto.bytes,
+          width: input.replacePrimaryPhoto.width ?? null,
+          height: input.replacePrimaryPhoto.height ?? null,
+          isPrimary: true,
         },
       });
     }
 
-    let nextFotoName = existing.fotoName;
-    let nextFotoPath = existing.fotoPath;
-    let nextFotoMimeType = existing.fotoMimeType;
-
-    if (input.replaceFoto) {
-      const oldFotoAtts = existing.attachments.filter(
-        (a) => a.kind === AttachmentKind.FOTO
-      );
-      if (oldFotoAtts.length > 0) {
-        await tx.proposalAttachment.deleteMany({
-          where: { id: { in: oldFotoAtts.map((a) => a.id) } },
-        });
-      }
-      if (existing.fotoPath) {
-        obsoleteDiskPaths.push(existing.fotoPath);
-      }
-
-      nextFotoName = input.replaceFoto.fileName;
-      nextFotoPath = input.replaceFoto.filePath;
-      nextFotoMimeType = input.replaceFoto.fileMimeType;
-
-      await tx.proposalAttachment.create({
-        data: {
+    // 3. Add optional extra photos
+    if (input.addExtraPhotos && input.addExtraPhotos.length > 0) {
+      await tx.proposalPhoto.createMany({
+        data: input.addExtraPhotos.map((photo) => ({
           proposalId: existing.id,
-          kind: AttachmentKind.FOTO,
-          fileName: input.replaceFoto.fileName,
-          filePath: input.replaceFoto.filePath,
-          fileMimeType: input.replaceFoto.fileMimeType,
-          fileSize: input.replaceFoto.fileSize,
-        },
-      });
-    } else if (
-      existing.attachments.every((a) => a.kind !== AttachmentKind.FOTO) &&
-      existing.fotoPath &&
-      existing.fotoName &&
-      existing.fotoMimeType
-    ) {
-      await tx.proposalAttachment.create({
-        data: {
-          proposalId: existing.id,
-          kind: AttachmentKind.FOTO,
-          fileName: existing.fotoName,
-          filePath: existing.fotoPath,
-          fileMimeType: existing.fotoMimeType,
-          fileSize: 0,
-        },
-      });
-    }
-
-    if (input.additionalFiles && input.additionalFiles.length > 0) {
-      await tx.proposalAttachment.createMany({
-        data: input.additionalFiles.map((file) => ({
-          proposalId: existing.id,
-          kind: file.kind,
-          fileName: file.fileName,
-          filePath: file.filePath,
-          fileMimeType: file.fileMimeType,
-          fileSize: file.fileSize,
+          cloudinaryPublicId: photo.cloudinaryPublicId,
+          secureUrl: photo.secureUrl,
+          fileName: photo.fileName,
+          mimeType: photo.mimeType,
+          bytes: photo.bytes,
+          width: photo.width ?? null,
+          height: photo.height ?? null,
+          isPrimary: false,
         })),
       });
     }
 
-    const finalAttachmentsCount = await tx.proposalAttachment.count({
+    const totalPhotosAfter = await tx.proposalPhoto.count({
       where: { proposalId: existing.id },
     });
 
-    const hasDocAndPhoto = Boolean(
-      nextFilePath && (nextFotoPath || finalAttachmentsCount >= 2)
-    );
-    if (!hasDocAndPhoto) {
-      throw new Error(
-        "PENTING: Wajib melampirkan minimal 1 berkas proposal/usulan dan 1 foto atau dokumen dokumentasi lapangan."
-      );
+    if (totalPhotosAfter === 0) {
+      throw new Error("PENTING: Wajib memiliki minimal 1 Foto Lokasi Usulan.");
     }
 
     const updated = await tx.proposal.update({
@@ -541,15 +668,10 @@ export async function reviseProposalByRt(
       data: {
         judul: input.judul,
         kategori: input.kategori,
-        lokasi: input.lokasi,
-        estimasiAnggaran: input.estimasiAnggaran,
+        alamatLokasi: input.alamatLokasi,
+        volumeSatuan: input.volumeSatuan,
+        dimensi: input.dimensi,
         deskripsi: input.deskripsi,
-        fileName: nextFileName,
-        filePath: nextFilePath,
-        fileMimeType: nextFileMimeType,
-        fotoName: nextFotoName,
-        fotoPath: nextFotoPath,
-        fotoMimeType: nextFotoMimeType,
         status: "MENUNGGU_VERIFIKASI",
         revisedAt: new Date(),
       },
@@ -562,39 +684,102 @@ export async function reviseProposalByRt(
             namaKetua: true,
           },
         },
-        attachments: {
-          orderBy: { createdAt: "asc" },
+        photos: {
+          orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
         },
       },
     });
 
-    return { proposal: updated, obsoleteDiskPaths };
+    if (actor) {
+      await writeAuditLog(
+        {
+          actorId: actor.userId,
+          actorName: actor.username,
+          actorRole: actor.role,
+          action: "PROPOSAL_REVISED",
+          entityType: "Proposal",
+          entityId: updated.id,
+          summary: `${actor.username} mengirim ulang revisi usulan ${updated.nomorRegister}.`,
+          metadata: {
+            nomorRegister: updated.nomorRegister,
+            replacedPrimaryPhoto: Boolean(input.replacePrimaryPhoto),
+            addedPhotos: input.addExtraPhotos?.length ?? 0,
+            removedPhotos: obsoleteCloudinaryIds.length,
+          },
+          ipAddress: actor.ipAddress,
+          userAgent: actor.userAgent,
+        },
+        tx
+      );
+    }
+
+    return { proposal: updated, obsoleteCloudinaryIds };
   });
 }
 
 export async function verifyProposalById(
   id: string,
-  input: { status: ProposalStatus; catatanAdmin?: string | null }
+  input: { status: ProposalStatus; catatanAdmin?: string | null },
+  actor?: ActorContext
 ) {
-  return prisma.proposal.update({
-    where: { id },
-    data: {
-      status: input.status,
-      catatanAdmin: input.catatanAdmin?.trim() || null,
-    },
-    include: {
-      user: {
-        select: {
-          id: true,
-          username: true,
-          wilayah: true,
-          namaKetua: true,
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.proposal.findUnique({
+      where: { id },
+      select: { id: true, nomorRegister: true, status: true, catatanAdmin: true },
+    });
+
+    if (!existing) {
+      throw new Error("Berkas usulan tidak ditemukan.");
+    }
+
+    const nextCatatan = input.catatanAdmin?.trim() || null;
+
+    const updated = await tx.proposal.update({
+      where: { id },
+      data: {
+        status: input.status,
+        catatanAdmin: nextCatatan,
+        verifiedAt: new Date(),
+        verifiedById: actor?.userId ?? null,
+      },
+      include: {
+        user: {
+          select: {
+            id: true,
+            username: true,
+            wilayah: true,
+            namaKetua: true,
+          },
+        },
+        photos: {
+          orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
         },
       },
-      attachments: {
-        orderBy: { createdAt: "asc" },
-      },
-    },
+    });
+
+    if (actor) {
+      await writeAuditLog(
+        {
+          actorId: actor.userId,
+          actorName: actor.username,
+          actorRole: actor.role,
+          action: "PROPOSAL_VERIFIED",
+          entityType: "Proposal",
+          entityId: updated.id,
+          summary: `Admin ${actor.username} mengubah status ${updated.nomorRegister} dari ${existing.status} menjadi ${updated.status}.`,
+          metadata: {
+            nomorRegister: updated.nomorRegister,
+            before: { status: existing.status, catatanAdmin: existing.catatanAdmin },
+            after: { status: updated.status, catatanAdmin: nextCatatan },
+          },
+          ipAddress: actor.ipAddress,
+          userAgent: actor.userAgent,
+        },
+        tx
+      );
+    }
+
+    return updated;
   });
 }
 
@@ -611,40 +796,8 @@ export async function getProposalById(id: string) {
           noHp: true,
         },
       },
-      attachments: {
-        orderBy: { createdAt: "asc" },
-      },
-    },
-  });
-}
-
-export async function findProposalByStoredFilename(storedFilename: string) {
-  return prisma.proposal.findFirst({
-    where: {
-      OR: [
-        { filePath: storedFilename },
-        { fotoPath: storedFilename },
-        { attachments: { some: { filePath: storedFilename } } },
-      ],
-    },
-    select: {
-      id: true,
-      nomorRegister: true,
-      judul: true,
-      userId: true,
-      fileName: true,
-      filePath: true,
-      fileMimeType: true,
-      fotoName: true,
-      fotoPath: true,
-      fotoMimeType: true,
-      attachments: {
-        where: { filePath: storedFilename },
-        select: {
-          fileName: true,
-          filePath: true,
-          fileMimeType: true,
-        },
+      photos: {
+        orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
       },
     },
   });

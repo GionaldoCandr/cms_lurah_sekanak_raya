@@ -11,7 +11,6 @@ import {
   MapPin,
 } from "lucide-react";
 import { getCurrentSession } from "@/lib/auth";
-import { formatShortRupiah } from "@/lib/format";
 import { getProposalsForUser } from "@/services/proposal.service";
 import { ProposalHistoryTable } from "@/components/portal/ProposalHistoryTable";
 
@@ -22,22 +21,20 @@ export default async function PortalDashboardPage() {
   if (!session) redirect("/login");
   if (session.role !== "RT_RW") redirect("/admin");
 
-  const { proposals, summary } = await getProposalsForUser(session.userId);
+  const { proposals, meta, summary } = await getProposalsForUser(session.userId, {
+    page: 1,
+    limit: 10,
+  });
 
   const serialized = proposals.map((p) => ({
     id: p.id,
     nomorRegister: p.nomorRegister,
     judul: p.judul,
     kategori: p.kategori,
-    lokasi: p.lokasi,
-    estimasiAnggaran: p.estimasiAnggaran,
+    alamatLokasi: p.alamatLokasi,
+    volumeSatuan: p.volumeSatuan,
+    dimensi: p.dimensi,
     deskripsi: p.deskripsi,
-    fileName: p.fileName,
-    filePath: p.filePath,
-    fileMimeType: p.fileMimeType,
-    fotoName: p.fotoName,
-    fotoPath: p.fotoPath,
-    fotoMimeType: p.fotoMimeType,
     status: p.status,
     catatanAdmin: p.catatanAdmin,
     revisedAt: p.revisedAt ? p.revisedAt.toISOString() : null,
@@ -48,12 +45,13 @@ export default async function PortalDashboardPage() {
       wilayah: p.user.wilayah,
       namaKetua: p.user.namaKetua,
     },
-    attachments: p.attachments.map((att) => ({
-      id: att.id,
-      kind: att.kind,
-      fileName: att.fileName,
-      filePath: att.filePath,
-      fileMimeType: att.fileMimeType,
+    photos: p.photos.map((ph) => ({
+      id: ph.id,
+      secureUrl: ph.secureUrl,
+      fileName: ph.fileName,
+      mimeType: ph.mimeType,
+      bytes: ph.bytes,
+      isPrimary: ph.isPrimary,
     })),
   }));
 
@@ -83,10 +81,10 @@ export default async function PortalDashboardPage() {
         <div className="flex flex-col sm:flex-row sm:items-center gap-3 w-full lg:w-auto">
           <div className="bg-gov-950/60 border border-white/15 rounded-xl px-4 py-2.5 w-full sm:w-auto text-left sm:text-right">
             <div className="text-[11px] text-slate-300">
-              Total Estimasi Wilayah
+              Usulan Teregister Wilayah
             </div>
             <div className="text-lg font-extrabold text-amber-400">
-              {formatShortRupiah(summary.totalAnggaran)}
+              {summary.diterima} / {summary.total} Usulan
             </div>
           </div>
           <Link
@@ -99,7 +97,7 @@ export default async function PortalDashboardPage() {
         </div>
       </div>
 
-      {/* Ringkasan Status Usulan Wilayah (Responsif: 1 col HP, 2 col Tablet, 4 col Laptop) */}
+      {/* Ringkasan Status Usulan Wilayah */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
           <div className="flex items-center justify-between">
@@ -113,7 +111,7 @@ export default async function PortalDashboardPage() {
           <div className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-3">
             {summary.total}
           </div>
-          <div className="text-xs text-slate-500 mt-1">Berkas wilayah Anda</div>
+          <div className="text-xs text-slate-500 mt-1">Usulan wilayah Anda</div>
         </div>
 
         <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
@@ -168,7 +166,7 @@ export default async function PortalDashboardPage() {
         </div>
       </div>
 
-      {/* Tabel Riwayat Berkas Terkirim */}
+      {/* Tabel Riwayat Usulan Terkirim (Server-Side Paginated) */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="bg-slate-50 px-5 sm:px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -177,7 +175,7 @@ export default async function PortalDashboardPage() {
             </div>
             <div>
               <h3 className="font-bold text-slate-900 text-base">
-                Riwayat &amp; Status Berkas Terkirim
+                Riwayat &amp; Status Usulan Terkirim
               </h3>
               <p className="text-xs text-slate-500">
                 Pantau nomor register, perbaiki usulan revisi, atau lihat bukti
@@ -188,7 +186,8 @@ export default async function PortalDashboardPage() {
         </div>
 
         <ProposalHistoryTable
-          proposals={serialized}
+          initialProposals={serialized}
+          initialMeta={meta}
           username={session.username}
         />
       </div>

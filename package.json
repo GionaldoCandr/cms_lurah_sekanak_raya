@@ -21,15 +21,16 @@
     "@neon/config": "^1.14.20",
     "@neon/env": "^2.1.23",
     "@prisma/client": "^6.6.0",
-    "@vercel/blob": "^2.9.0",
     "bcryptjs": "^3.0.2",
-    "exceljs": "^4.4.0",
+    "cloudinary": "^2.11.0",
+    "exceljs": "^1.7.0",
     "jose": "^6.0.10",
+    "jszip": "^3.10.2",
     "lucide-react": "^0.511.0",
-    "next": "^15.3.3",
+    "next": "^16.5.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "zod": "^3.25.28"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.1.7",

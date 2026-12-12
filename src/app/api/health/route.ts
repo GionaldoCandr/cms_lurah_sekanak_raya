@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isCloudinaryConfigured } from "@/lib/cloudinary";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -7,7 +8,7 @@ export async function GET() {
   const env = {
     hasDatabaseUrl: Boolean(process.env.DATABASE_URL?.trim()),
     hasJwtSecret: Boolean(process.env.JWT_SECRET?.trim()),
-    hasBlobToken: Boolean(process.env.BLOB_READ_WRITE_TOKEN?.trim()),
+    hasCloudinary: isCloudinaryConfigured(),
   };
 
   if (!env.hasDatabaseUrl) {
@@ -24,7 +25,7 @@ export async function GET() {
   try {
     const userCount = await prisma.user.count();
     return NextResponse.json({
-      ok: env.hasDatabaseUrl && env.hasJwtSecret,
+      ok: env.hasDatabaseUrl && env.hasJwtSecret && env.hasCloudinary,
       env,
       db: { connected: true, userCount },
     });

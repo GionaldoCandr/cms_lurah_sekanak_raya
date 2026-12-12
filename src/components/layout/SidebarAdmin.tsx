@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   ClipboardCheck,
   Globe,
+  History,
   Inbox,
   KeyRound,
   LogOut,
@@ -31,6 +32,7 @@ export function SidebarAdmin({ session, children }: SidebarAdminProps) {
     { href: "/admin", label: "Dashboard Monitoring", icon: ClipboardCheck },
     { href: "/admin/usulan", label: "Verifikasi Berkas Usulan", icon: Inbox },
     { href: "/admin/akun-rt", label: "Akun RT/RW & Password", icon: KeyRound },
+    { href: "/admin/audit-log", label: "Audit Log Aktivitas", icon: History },
   ];
 
   useEffect(() => {

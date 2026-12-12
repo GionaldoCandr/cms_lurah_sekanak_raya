@@ -1,13 +1,11 @@
-import { AttachmentKind } from "@prisma/client";
 import { NextResponse } from "next/server";
-import { requireSession } from "@/lib/auth";
-import { createProposalSchema } from "@/lib/validations/proposal.schema";
-import { deleteStoredFile, saveUploadedFile } from "@/lib/upload";
+import { getRequestClientInfo, requireSession } from "@/lib/auth";
 import {
-  type AttachmentInput,
-  getProposalById,
-  reviseProposalByRt,
-} from "@/services/proposal.service";
+  deleteCloudinaryImage,
+  enrichProposalPhotosMetadata,
+} from "@/lib/cloudinary";
+import { reviseProposalSchema } from "@/lib/validations/proposal.schema";
+import { getProposalById, reviseProposalByRt } from "@/services/proposal.service";
 
 export async function PATCH(
   request: Request,
@@ -21,7 +19,7 @@ export async function PATCH(
     );
   }
 
-  const savedDiskPaths: string[] = [];
+  let newUploadedIds: string[] = [];
 
   try {
     const { id } = await context.params;
@@ -43,122 +41,75 @@ export async function PATCH(
       );
     }
 
-    const formData = await request.formData();
-
-    const parsed = createProposalSchema.safeParse({
-      judul: formData.get("judul"),
-      kategori: formData.get("kategori"),
-      lokasi: formData.get("lokasi"),
-      estimasiAnggaran: formData.get("estimasiAnggaran"),
-      deskripsi: formData.get("deskripsi"),
-    });
+    const body = await request.json();
+    const parsed = reviseProposalSchema.safeParse(body);
 
     if (!parsed.success) {
       return NextResponse.json(
         {
-          error: parsed.error.errors[0]?.message || "Data revisi usulan tidak valid.",
+          error: parsed.error.issues[0]?.message || "Data revisi usulan tidak valid.",
           fieldErrors: parsed.error.flatten().fieldErrors,
         },
         { status: 400 }
       );
     }
 
-    const replaceProposalEntry = formData.get("file");
-    let replaceFile: {
-      fileName: string;
-      filePath: string;
-      fileMimeType: string;
-      fileSize: number;
-    } | null = null;
-    if (replaceProposalEntry instanceof File && replaceProposalEntry.size > 0) {
-      const stored = await saveUploadedFile(replaceProposalEntry, "proposal", "proposal");
-      savedDiskPaths.push(stored.filePath);
-      replaceFile = {
-        fileName: stored.fileName,
-        filePath: stored.filePath,
-        fileMimeType: stored.fileMimeType,
-        fileSize: stored.size,
-      };
-    }
+    newUploadedIds = [
+      ...(parsed.data.replacePrimaryPhoto
+        ? [parsed.data.replacePrimaryPhoto.cloudinaryPublicId]
+        : []),
+      ...(parsed.data.addExtraPhotos ?? []).map((p) => p.cloudinaryPublicId),
+    ];
 
-    const replaceFotoEntry = formData.get("foto");
-    let replaceFoto: {
-      fileName: string;
-      filePath: string;
-      fileMimeType: string;
-      fileSize: number;
-    } | null = null;
-    if (replaceFotoEntry instanceof File && replaceFotoEntry.size > 0) {
-      const stored = await saveUploadedFile(replaceFotoEntry, "foto", "image");
-      savedDiskPaths.push(stored.filePath);
-      replaceFoto = {
-        fileName: stored.fileName,
-        filePath: stored.filePath,
-        fileMimeType: stored.fileMimeType,
-        fileSize: stored.size,
-      };
-    }
-
-    const extraEntries = formData.getAll("additionalFiles");
-    const additionalFiles: AttachmentInput[] = [];
-    for (const entry of extraEntries) {
-      if (entry instanceof File && entry.size > 0) {
-        const storedExtra = await saveUploadedFile(entry, "pendukung", "proposal");
-        savedDiskPaths.push(storedExtra.filePath);
-        additionalFiles.push({
-          kind: AttachmentKind.PENDUKUNG,
-          fileName: storedExtra.fileName,
-          filePath: storedExtra.filePath,
-          fileMimeType: storedExtra.fileMimeType,
-          fileSize: storedExtra.size,
-        });
+    const clientInfo = await getRequestClientInfo();
+    const result = await reviseProposalByRt(
+      id,
+      session.userId,
+      {
+        judul: parsed.data.judul,
+        kategori: parsed.data.kategori,
+        alamatLokasi: parsed.data.alamatLokasi,
+        volumeSatuan: parsed.data.volumeSatuan,
+        dimensi: parsed.data.dimensi,
+        deskripsi: parsed.data.deskripsi,
+        replacePrimaryPhoto: parsed.data.replacePrimaryPhoto,
+        addExtraPhotos: parsed.data.addExtraPhotos,
+        removePhotoIds: parsed.data.removePhotoIds,
+      },
+      {
+        userId: session.userId,
+        username: session.username,
+        role: session.role,
+        ipAddress: clientInfo.ipAddress,
+        userAgent: clientInfo.userAgent,
       }
-    }
+    );
 
-    let removeAttachmentIds: string[] = [];
-    const removeRaw = formData.get("removeAttachmentIds");
-    if (typeof removeRaw === "string" && removeRaw.trim()) {
-      try {
-        const parsedIds = JSON.parse(removeRaw);
-        if (Array.isArray(parsedIds)) {
-          removeAttachmentIds = parsedIds.filter(
-            (v): v is string => typeof v === "string"
-          );
-        }
-      } catch {
-        // Ignore malformed optional removal array
-      }
-    }
-
-    const result = await reviseProposalByRt(id, session.userId, {
-      judul: parsed.data.judul,
-      kategori: parsed.data.kategori,
-      lokasi: parsed.data.lokasi,
-      estimasiAnggaran: parsed.data.estimasiAnggaran,
-      deskripsi: parsed.data.deskripsi,
-      replaceFile,
-      replaceFoto,
-      additionalFiles,
-      removeAttachmentIds,
-    });
-
-    await Promise.all(result.obsoleteDiskPaths.map((p) => deleteStoredFile(p)));
+    await Promise.all([
+      ...result.obsoleteCloudinaryIds.map((pid) => deleteCloudinaryImage(pid)),
+      enrichProposalPhotosMetadata({
+        nomorRegister: result.proposal.nomorRegister,
+        judul: result.proposal.judul,
+        username: session.username,
+        wilayah: session.wilayah,
+        photos: result.proposal.photos.map((p) => ({
+          cloudinaryPublicId: p.cloudinaryPublicId,
+          isPrimary: p.isPrimary,
+        })),
+      }),
+    ]);
 
     return NextResponse.json({
       message: `Hasil revisi berkas ${result.proposal.nomorRegister} berhasil dikirim ulang dan kini Menunggu Verifikasi.`,
       proposal: result.proposal,
     });
   } catch (error) {
-    await Promise.all(savedDiskPaths.map((p) => deleteStoredFile(p)));
+    await Promise.all(newUploadedIds.map((pid) => deleteCloudinaryImage(pid)));
     const message =
       error instanceof Error
         ? error.message
         : "Gagal menyimpan revisi berkas usulan.";
     const isClientError =
-      message.includes("Format") ||
-      message.includes("Ukuran") ||
-      message.includes("Isi berkas") ||
-      message.includes("MIME") ||
       message.includes("PENTING") ||
       message.includes("Wajib") ||
       message.includes("Perlu Revisi");

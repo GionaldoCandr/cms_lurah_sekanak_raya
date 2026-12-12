@@ -1,10 +1,14 @@
-import { AttachmentKind } from "@prisma/client";
 import { NextResponse } from "next/server";
-import { requireSession } from "@/lib/auth";
-import { createProposalSchema } from "@/lib/validations/proposal.schema";
-import { deleteStoredFile, saveUploadedFile } from "@/lib/upload";
+import { getRequestClientInfo, requireSession } from "@/lib/auth";
 import {
-  type AttachmentInput,
+  deleteCloudinaryImage,
+  enrichProposalPhotosMetadata,
+} from "@/lib/cloudinary";
+import {
+  createProposalSchema,
+  proposalQuerySchema,
+} from "@/lib/validations/proposal.schema";
+import {
   createProposalWithRegisterNumber,
   getProposalsForUser,
   listProposalsForAdmin,
@@ -17,17 +21,48 @@ export async function GET(request: Request) {
   }
 
   try {
-    if (session.role === "ADMIN") {
-      const { searchParams } = new URL(request.url);
-      const proposals = await listProposalsForAdmin({
-        search: searchParams.get("search") ?? undefined,
-        status: searchParams.get("status") ?? undefined,
-        wilayahUsername: searchParams.get("wilayah") ?? undefined,
-      });
-      return NextResponse.json({ proposals });
+    const { searchParams } = new URL(request.url);
+    const queryParsed = proposalQuerySchema.safeParse({
+      page: searchParams.get("page") ?? 1,
+      limit: searchParams.get("limit") ?? 15,
+      search: searchParams.get("search") ?? undefined,
+      status: searchParams.get("status") ?? undefined,
+      wilayah: searchParams.get("wilayah") ?? undefined,
+      tahun: searchParams.get("tahun") ?? undefined,
+      dateFrom: searchParams.get("dateFrom") ?? undefined,
+      dateTo: searchParams.get("dateTo") ?? undefined,
+    });
+
+    if (!queryParsed.success) {
+      return NextResponse.json(
+        { error: "Parameter query pencarian/pagination tidak valid." },
+        { status: 400 }
+      );
     }
 
-    const result = await getProposalsForUser(session.userId);
+    const { page, limit, search, status, wilayah, tahun, dateFrom, dateTo } =
+      queryParsed.data;
+
+    if (session.role === "ADMIN") {
+      const result = await listProposalsForAdmin({
+        page,
+        limit,
+        search,
+        status,
+        wilayahUsername: wilayah,
+        tahun,
+        dateFrom,
+        dateTo,
+      });
+      return NextResponse.json(result);
+    }
+
+    const result = await getProposalsForUser(session.userId, {
+      page,
+      limit,
+      status,
+      search,
+    });
     return NextResponse.json(result);
   } catch (error) {
     console.error("GET /api/proposals error:", error);
@@ -47,90 +82,58 @@ export async function POST(request: Request) {
     );
   }
 
-  const savedDiskPaths: string[] = [];
+  let uploadedPublicIds: string[] = [];
 
   try {
-    const formData = await request.formData();
+    const body = await request.json();
+    const parsed = createProposalSchema.safeParse(body);
 
-    const rawInput = {
-      judul: formData.get("judul"),
-      kategori: formData.get("kategori"),
-      lokasi: formData.get("lokasi"),
-      estimasiAnggaran: formData.get("estimasiAnggaran"),
-      deskripsi: formData.get("deskripsi"),
-    };
-
-    const parsed = createProposalSchema.safeParse(rawInput);
     if (!parsed.success) {
       return NextResponse.json(
         {
-          error: parsed.error.errors[0]?.message || "Input formulir usulan tidak valid.",
+          error: parsed.error.issues[0]?.message || "Input formulir usulan tidak valid.",
           fieldErrors: parsed.error.flatten().fieldErrors,
         },
         { status: 400 }
       );
     }
 
-    const proposalFile = formData.get("file");
-    if (!(proposalFile instanceof File) || proposalFile.size === 0) {
-      return NextResponse.json(
-        {
-          error:
-            "PENTING: Wajib melampirkan file usulan/proposal (Excel/PDF/Word/Gambar, maks. 5 MB).",
-        },
-        { status: 400 }
-      );
-    }
+    uploadedPublicIds = [
+      parsed.data.primaryPhoto.cloudinaryPublicId,
+      ...(parsed.data.extraPhotos ?? []).map((p) => p.cloudinaryPublicId),
+    ];
 
-    const fotoFile = formData.get("foto");
-    if (!(fotoFile instanceof File) || fotoFile.size === 0) {
-      return NextResponse.json(
-        {
-          error:
-            "PENTING: Wajib melampirkan foto bukti kondisi lokasi lapangan (JPG/PNG, maks. 5 MB).",
-        },
-        { status: 400 }
-      );
-    }
-
-    const storedProposal = await saveUploadedFile(proposalFile, "proposal", "proposal");
-    savedDiskPaths.push(storedProposal.filePath);
-
-    const storedFoto = await saveUploadedFile(fotoFile, "foto", "image");
-    savedDiskPaths.push(storedFoto.filePath);
-
-    const extraEntries = formData.getAll("additionalFiles");
-    const extraAttachments: AttachmentInput[] = [];
-    for (const entry of extraEntries) {
-      if (entry instanceof File && entry.size > 0) {
-        const storedExtra = await saveUploadedFile(entry, "pendukung", "proposal");
-        savedDiskPaths.push(storedExtra.filePath);
-        extraAttachments.push({
-          kind: AttachmentKind.PENDUKUNG,
-          fileName: storedExtra.fileName,
-          filePath: storedExtra.filePath,
-          fileMimeType: storedExtra.fileMimeType,
-          fileSize: storedExtra.size,
-        });
+    const clientInfo = await getRequestClientInfo();
+    const created = await createProposalWithRegisterNumber(
+      {
+        userId: session.userId,
+        judul: parsed.data.judul,
+        kategori: parsed.data.kategori,
+        alamatLokasi: parsed.data.alamatLokasi,
+        volumeSatuan: parsed.data.volumeSatuan,
+        dimensi: parsed.data.dimensi,
+        deskripsi: parsed.data.deskripsi,
+        primaryPhoto: parsed.data.primaryPhoto,
+        extraPhotos: parsed.data.extraPhotos,
+      },
+      {
+        userId: session.userId,
+        username: session.username,
+        role: session.role,
+        ipAddress: clientInfo.ipAddress,
+        userAgent: clientInfo.userAgent,
       }
-    }
+    );
 
-    const created = await createProposalWithRegisterNumber({
-      userId: session.userId,
-      judul: parsed.data.judul,
-      kategori: parsed.data.kategori,
-      lokasi: parsed.data.lokasi,
-      estimasiAnggaran: parsed.data.estimasiAnggaran,
-      deskripsi: parsed.data.deskripsi,
-      fileName: storedProposal.fileName,
-      filePath: storedProposal.filePath,
-      fileMimeType: storedProposal.fileMimeType,
-      fileSize: storedProposal.size,
-      fotoName: storedFoto.fileName,
-      fotoPath: storedFoto.filePath,
-      fotoMimeType: storedFoto.fileMimeType,
-      fotoSize: storedFoto.size,
-      extraAttachments,
+    await enrichProposalPhotosMetadata({
+      nomorRegister: created.nomorRegister,
+      judul: created.judul,
+      username: session.username,
+      wilayah: session.wilayah,
+      photos: created.photos.map((p) => ({
+        cloudinaryPublicId: p.cloudinaryPublicId,
+        isPrimary: p.isPrimary,
+      })),
     });
 
     return NextResponse.json(
@@ -141,19 +144,12 @@ export async function POST(request: Request) {
       { status: 201 }
     );
   } catch (error) {
-    await Promise.all(savedDiskPaths.map((p) => deleteStoredFile(p)));
-
+    console.error("POST /api/proposals error:", error);
+    await Promise.all(uploadedPublicIds.map((pid) => deleteCloudinaryImage(pid)));
     const message =
       error instanceof Error
         ? error.message
-        : "Terjadi kesalahan saat menyimpan berkas usulan.";
-    const isValidationError =
-      message.includes("Format") ||
-      message.includes("Ukuran") ||
-      message.includes("Isi berkas") ||
-      message.includes("MIME") ||
-      message.includes("Berkas tidak");
-
-    return NextResponse.json({ error: message }, { status: isValidationError ? 400 : 500 });
+        : "Terjadi kesalahan saat menyimpan usulan.";
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireSession } from "@/lib/auth";
+import { getRequestClientInfo, requireSession } from "@/lib/auth";
 import { createRtUserSchema } from "@/lib/validations/user.schema";
 import { createRtAccount, listRtAccounts } from "@/services/user.service";
 
@@ -35,12 +35,20 @@ export async function POST(request: Request) {
     const parsed = createRtUserSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.errors[0]?.message || "Data akun RT/RW tidak valid." },
+        { error: parsed.error.issues[0]?.message || "Data akun RT/RW tidak valid." },
         { status: 400 }
       );
     }
 
-    const user = await createRtAccount(parsed.data);
+    const clientInfo = await getRequestClientInfo();
+    const user = await createRtAccount(parsed.data, {
+      userId: session.userId,
+      username: session.username,
+      role: session.role,
+      ipAddress: clientInfo.ipAddress,
+      userAgent: clientInfo.userAgent,
+    });
+
     return NextResponse.json(
       {
         message: `Akun wilayah ${user.username} berhasil dibuat.`,

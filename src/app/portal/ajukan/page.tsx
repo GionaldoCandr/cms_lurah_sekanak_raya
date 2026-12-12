@@ -36,9 +36,10 @@ export default async function AjukanUsulanPage() {
       <div className="bg-gov-50 border border-gov-100 rounded-2xl p-4 flex items-start gap-3 text-xs sm:text-sm text-gov-900">
         <Info className="w-5 h-5 text-gov-800 shrink-0 mt-0.5" />
         <p className="leading-relaxed">
-          Wajib melampirkan dokumen usulan/proposal (Excel, PDF, Word, JPG, atau PNG,
-          maks. <strong>5 MB</strong>) serta foto bukti kondisi lokasi lapangan agar
-          verifikasi oleh Kasi PPKM &amp; Tim LPM Kelurahan Sekanak Raya berjalan cepat.
+          Lengkapi rincian permasalahan/usulan, alamat, volume/satuan, dan dimensi
+          pekerjaan, lalu unggah minimal 1 <strong>Foto Lokasi Usulan</strong>{" "}
+          (JPG/PNG/WebP). Foto akan otomatis dikompresi agar cepat terkirim meski
+          sinyal terbatas.
         </p>
       </div>
 

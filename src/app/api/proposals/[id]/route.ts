@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireSession } from "@/lib/auth";
+import { getRequestClientInfo, requireSession } from "@/lib/auth";
 import { verifyProposalSchema } from "@/lib/validations/proposal.schema";
 import { getProposalById, verifyProposalById } from "@/services/proposal.service";
 
@@ -49,15 +49,26 @@ export async function PATCH(
     const parsed = verifyProposalSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.errors[0]?.message || "Data verifikasi tidak valid." },
+        { error: parsed.error.issues[0]?.message || "Data verifikasi tidak valid." },
         { status: 400 }
       );
     }
 
-    const updated = await verifyProposalById(id, {
-      status: parsed.data.status,
-      catatanAdmin: parsed.data.catatanAdmin,
-    });
+    const clientInfo = await getRequestClientInfo();
+    const updated = await verifyProposalById(
+      id,
+      {
+        status: parsed.data.status,
+        catatanAdmin: parsed.data.catatanAdmin,
+      },
+      {
+        userId: session.userId,
+        username: session.username,
+        role: session.role,
+        ipAddress: clientInfo.ipAddress,
+        userAgent: clientInfo.userAgent,
+      }
+    );
 
     return NextResponse.json({
       message: `Status berkas ${updated.nomorRegister} berhasil diperbarui.`,

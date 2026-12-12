@@ -19,20 +19,20 @@ const ALUR_STEPS = [
   {
     step: "2",
     accent: "bg-gov-900 text-amber-400",
-    title: "Isi Form & Unggah File",
-    desc: "Lengkapi rencana pembangunan, lokasi & dimensi, perkiraan anggaran, serta unggah berkas proposal/RAB (PDF/DOCX/Gambar) maks. 5 MB.",
+    title: "Isi Form & Foto Lokasi",
+    desc: "Lengkapi permasalahan/usulan, alamat, volume/satuan, dimensi pekerjaan, serta unggah Foto Lokasi Usulan langsung dari HP atau komputer.",
   },
   {
     step: "3",
     accent: "bg-gov-900 text-amber-400",
     title: "Nomor Register Otomatis",
-    desc: "Sistem otomatis menerbitkan bukti Nomor Register (contoh: REG-2026-001) dan meneruskannya ke dashboard Admin Kelurahan.",
+    desc: "Sistem otomatis menerbitkan bukti Nomor Register (contoh: REG-2026-001) dan meneruskannya langsung ke dashboard Admin Kelurahan.",
   },
   {
     step: "4",
     accent: "bg-emerald-600 text-white",
     title: "Verifikasi & Rekapitulasi",
-    desc: "Tim Kelurahan & LPM memverifikasi kelengkapan berkas untuk dibahas dan diekspor pada forum Musrenbang Kelurahan & Kecamatan.",
+    desc: "Pihak Kelurahan memverifikasi kelengkapan data & foto lokasi untuk dibahas dan diekspor pada rapat Musrenbang Kelurahan.",
   },
 ];
 
@@ -98,12 +98,12 @@ export default async function HomePage() {
               Panduan Digital RT / RW
             </span>
             <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-3">
-              4 Langkah Pengajuan Berkas Musrenbang
+              4 Langkah Pengajuan Aspirasi Musrenbang
             </h2>
             <p className="text-sm text-slate-500 mt-2">
-              Dirancang khusus untuk memudahkan warga dan pengurus RT/RW di wilayah
-              kepulauan Belakang Padang tanpa harus menyeberang atau antre berkas
-              fisik berulang kali:
+              Dirancang khusus untuk memudahkan pengurus RT/RW di wilayah
+              kepulauan Belakang Padang menyampaikan usulan langsung ke Kelurahan
+              tanpa harus antre berkas fisik berulang kali:
             </p>
           </div>
 

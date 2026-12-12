@@ -1,7 +1,6 @@
 import React from "react";
 import { BarChart3, Info } from "lucide-react";
 import type { PublicStatsSummary } from "@/services/proposal.service";
-import { formatShortRupiah } from "@/lib/format";
 
 interface StatsOverviewProps {
   stats: PublicStatsSummary;
@@ -38,7 +37,7 @@ export function StatsOverview({ stats }: StatsOverviewProps) {
             {stats.totalUsulan}
           </div>
           <div className="text-[11px] sm:text-xs text-slate-300 mt-1">
-            Berkas Masuk
+            Usulan Masuk
           </div>
         </div>
         <div className="bg-gov-950/60 rounded-xl p-3.5 border border-white/10">
@@ -54,13 +53,11 @@ export function StatsOverview({ stats }: StatsOverviewProps) {
       <div className="grid grid-cols-2 gap-3 text-xs">
         <div className="bg-gov-950/50 rounded-xl px-3.5 py-2.5 border border-white/10 flex items-center justify-between">
           <span className="text-slate-300">Menunggu Verifikasi</span>
-          <span className="font-bold text-amber-300">{stats.menunggu} Berkas</span>
+          <span className="font-bold text-amber-300">{stats.menunggu} Usulan</span>
         </div>
         <div className="bg-gov-950/50 rounded-xl px-3.5 py-2.5 border border-white/10 flex items-center justify-between">
-          <span className="text-slate-300">Total Estimasi</span>
-          <span className="font-bold text-emerald-300">
-            {formatShortRupiah(stats.totalAnggaran)}
-          </span>
+          <span className="text-slate-300">Perlu Revisi</span>
+          <span className="font-bold text-rose-300">{stats.revisi} Usulan</span>
         </div>
       </div>
 

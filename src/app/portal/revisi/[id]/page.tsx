@@ -55,8 +55,8 @@ export default async function RevisiUsulanPage({
               Usulan Tidak Dalam Status Revisi
             </h1>
             <p className="text-sm text-slate-600 leading-relaxed">
-              Berkas <strong>{proposal.judul}</strong> saat ini tidak berstatus{" "}
-              <em>Perlu Revisi</em> sehingga data dan lampiran bersifat terkunci.
+              Usulan <strong>{proposal.judul}</strong> saat ini tidak berstatus{" "}
+              <em>Perlu Revisi</em> sehingga data dan foto lokasi bersifat terkunci.
             </p>
           </div>
           <Link
@@ -81,7 +81,7 @@ export default async function RevisiUsulanPage({
           <span>Kembali ke Dashboard Portal</span>
         </Link>
         <h1 className="text-2xl font-extrabold text-slate-900">
-          Perbaikan / Revisi Berkas Usulan
+          Perbaikan / Revisi Data Usulan
         </h1>
         <p className="text-sm text-slate-500">
           Pengusul: <strong>{session.username}</strong> ({session.wilayah} —{" "}
@@ -95,22 +95,18 @@ export default async function RevisiUsulanPage({
           nomorRegister: proposal.nomorRegister,
           judul: proposal.judul,
           kategori: proposal.kategori,
-          lokasi: proposal.lokasi,
-          estimasiAnggaran: proposal.estimasiAnggaran,
+          alamatLokasi: proposal.alamatLokasi,
+          volumeSatuan: proposal.volumeSatuan,
+          dimensi: proposal.dimensi,
           deskripsi: proposal.deskripsi,
-          fileName: proposal.fileName,
-          filePath: proposal.filePath,
-          fileMimeType: proposal.fileMimeType,
-          fotoName: proposal.fotoName,
-          fotoPath: proposal.fotoPath,
-          fotoMimeType: proposal.fotoMimeType,
           catatanAdmin: proposal.catatanAdmin,
-          attachments: proposal.attachments.map((a) => ({
-            id: a.id,
-            kind: a.kind,
-            fileName: a.fileName,
-            filePath: a.filePath,
-            fileMimeType: a.fileMimeType,
+          photos: proposal.photos.map((ph) => ({
+            id: ph.id,
+            secureUrl: ph.secureUrl,
+            fileName: ph.fileName,
+            mimeType: ph.mimeType,
+            bytes: ph.bytes,
+            isPrimary: ph.isPrimary,
           })),
         }}
       />

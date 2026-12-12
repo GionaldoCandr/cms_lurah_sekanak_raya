@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -9,154 +9,127 @@ import {
   FilePlus2,
   FileUp,
   Image as ImageIcon,
-  Paperclip,
+  RefreshCw,
   Send,
   Trash2,
 } from "lucide-react";
 import { PROPOSAL_CATEGORIES } from "@/lib/constants";
-import { createProposalSchema } from "@/lib/validations/proposal.schema";
+import {
+  isAllowedPhotoFile,
+  uploadPhotoToCloudinary,
+} from "@/lib/client-image-upload";
+import { formatFileSize } from "@/lib/format";
+import { proposalFieldsSchema } from "@/lib/validations/proposal.schema";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { useToast } from "@/components/ui/Toast";
 
-const MAX_SIZE_BYTES = 5 * 1024 * 1024;
-const ALLOWED_PROPOSAL_EXT = [
-  ".pdf",
-  ".doc",
-  ".docx",
-  ".xls",
-  ".xlsx",
-  ".jpg",
-  ".jpeg",
-  ".png",
-];
-const ALLOWED_IMAGE_EXT = [".jpg", ".jpeg", ".png"];
-
-function hasAllowedExt(filename: string, allowed: readonly string[]) {
-  const lower = filename.toLowerCase();
-  return allowed.some((ext) => lower.endsWith(ext));
-}
-
 export function ProposalForm() {
   const router = useRouter();
   const { showToast } = useToast();
 
-  const proposalInputRef = useRef<HTMLInputElement>(null);
   const fotoInputRef = useRef<HTMLInputElement>(null);
   const extraInputRef = useRef<HTMLInputElement>(null);
 
   const [judul, setJudul] = useState("");
   const [kategori, setKategori] = useState<string>(PROPOSAL_CATEGORIES[0]);
-  const [lokasi, setLokasi] = useState("");
-  const [estimasiAnggaran, setEstimasiAnggaran] = useState("");
+  const [alamatLokasi, setAlamatLokasi] = useState("");
+  const [volumeSatuan, setVolumeSatuan] = useState("");
+  const [dimensi, setDimensi] = useState("");
   const [deskripsi, setDeskripsi] = useState("");
-  const [proposalFile, setProposalFile] = useState<File | null>(null);
   const [fotoFile, setFotoFile] = useState<File | null>(null);
-  const [extraFiles, setExtraFiles] = useState<File[]>([]);
+  const [extraPhotoFiles, setExtraPhotoFiles] = useState<File[]>([]);
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number>(0);
+  const [uploadStatusText, setUploadStatusText] = useState<string>("");
   const [submittedResult, setSubmittedResult] = useState<{
     nomorRegister: string;
     judul: string;
   } | null>(null);
 
-  function handleProposalFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0] || null;
-    if (!file) {
-      setProposalFile(null);
-      return;
-    }
-    if (!hasAllowedExt(file.name, ALLOWED_PROPOSAL_EXT)) {
-      setErrors((prev) => ({
-        ...prev,
-        file: "Format berkas harus PDF, Word (DOC/DOCX), Excel (XLS/XLSX), JPG, atau PNG.",
-      }));
-      e.target.value = "";
-      setProposalFile(null);
-      return;
-    }
-    if (file.size > MAX_SIZE_BYTES) {
-      setErrors((prev) => ({
-        ...prev,
-        file: "Ukuran berkas usulan maksimal 5 MB.",
-      }));
-      e.target.value = "";
-      setProposalFile(null);
-      return;
-    }
-    setErrors((prev) => ({ ...prev, file: "" }));
-    setProposalFile(file);
-  }
+  const primaryPreviewUrl = useMemo(
+    () => (fotoFile ? URL.createObjectURL(fotoFile) : null),
+    [fotoFile]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (primaryPreviewUrl) URL.revokeObjectURL(primaryPreviewUrl);
+    };
+  }, [primaryPreviewUrl]);
+
+  const extraPreviewUrls = useMemo(
+    () => extraPhotoFiles.map((f) => URL.createObjectURL(f)),
+    [extraPhotoFiles]
+  );
+
+  useEffect(() => {
+    return () => {
+      extraPreviewUrls.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [extraPreviewUrls]);
 
   function handleFotoFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0] || null;
-    if (!file) {
-      setFotoFile(null);
-      return;
-    }
-    if (!hasAllowedExt(file.name, ALLOWED_IMAGE_EXT)) {
-      setErrors((prev) => ({
-        ...prev,
-        foto: "Format foto bukti kondisi lokasi harus JPG atau PNG.",
-      }));
+    if (!file) return;
+
+    const check = isAllowedPhotoFile(file);
+    if (!check.valid) {
+      setErrors((prev) => ({ ...prev, foto: check.error }));
       e.target.value = "";
-      setFotoFile(null);
-      return;
-    }
-    if (file.size > MAX_SIZE_BYTES) {
-      setErrors((prev) => ({
-        ...prev,
-        foto: "Ukuran foto lokasi maksimal 5 MB.",
-      }));
-      e.target.value = "";
-      setFotoFile(null);
       return;
     }
     setErrors((prev) => ({ ...prev, foto: "" }));
     setFotoFile(file);
   }
 
-  function handleExtraFilesChange(e: React.ChangeEvent<HTMLInputElement>) {
+  function clearPrimaryFoto() {
+    setFotoFile(null);
+    if (fotoInputRef.current) fotoInputRef.current.value = "";
+  }
+
+  function handleExtraPhotosChange(e: React.ChangeEvent<HTMLInputElement>) {
     const selectedList = Array.from(e.target.files || []);
     if (selectedList.length === 0) return;
 
     const validToAdd: File[] = [];
     for (const file of selectedList) {
-      if (!hasAllowedExt(file.name, ALLOWED_PROPOSAL_EXT)) {
-        showToast(
-          `File "${file.name}" ditolak. Gunakan PDF, Word, Excel, JPG, atau PNG.`,
-          "error"
-        );
-        continue;
+      if (extraPhotoFiles.length + validToAdd.length >= 4) {
+        showToast("Maksimal 4 foto dokumentasi tambahan.", "error");
+        break;
       }
-      if (file.size > MAX_SIZE_BYTES) {
-        showToast(`File "${file.name}" melebihi batas maksimal 5 MB.`, "error");
+      const check = isAllowedPhotoFile(file);
+      if (!check.valid) {
+        showToast(`"${file.name}": ${check.error}`, "error");
         continue;
       }
       validToAdd.push(file);
     }
 
     if (validToAdd.length > 0) {
-      setExtraFiles((prev) => [...prev, ...validToAdd]);
+      setExtraPhotoFiles((prev) => [...prev, ...validToAdd]);
     }
     e.target.value = "";
   }
 
-  function removeExtraFile(index: number) {
-    setExtraFiles((prev) => prev.filter((_, idx) => idx !== index));
+  function removeExtraPhoto(index: number) {
+    setExtraPhotoFiles((prev) => prev.filter((_, idx) => idx !== index));
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (submitting) return;
     setErrors({});
 
-    const parsed = createProposalSchema.safeParse({
+    const parsed = proposalFieldsSchema.safeParse({
       judul,
       kategori,
-      lokasi,
-      estimasiAnggaran,
+      alamatLokasi,
+      volumeSatuan,
+      dimensi,
       deskripsi,
     });
 
@@ -168,48 +141,63 @@ export function ProposalForm() {
       }
     }
 
-    if (!proposalFile) {
-      nextErrors.file =
-        "Wajib memilih file usulan/proposal (Excel/PDF/Word/Gambar, maks. 5 MB).";
-    }
-
     if (!fotoFile) {
       nextErrors.foto =
-        "Wajib melampirkan minimal 1 foto bukti kondisi lokasi lapangan (JPG/PNG, maks. 5 MB).";
+        "Wajib melampirkan minimal 1 Foto Lokasi Usulan (JPG/PNG/WebP).";
     }
 
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
       showToast(
-        "Lengkapi seluruh data serta wajib lampirkan file usulan dan foto lokasi!",
+        "Lengkapi seluruh data formulir dan lampirkan Foto Lokasi Usulan!",
         "error"
       );
       return;
     }
 
     setSubmitting(true);
+    setUploadProgress(0);
+
     try {
-      const formData = new FormData();
-      formData.append("judul", parsed.data!.judul);
-      formData.append("kategori", parsed.data!.kategori);
-      formData.append("lokasi", parsed.data!.lokasi);
-      formData.append("estimasiAnggaran", String(parsed.data!.estimasiAnggaran));
-      formData.append("deskripsi", parsed.data!.deskripsi);
-      if (proposalFile) formData.append("file", proposalFile);
-      if (fotoFile) formData.append("foto", fotoFile);
-      for (const extra of extraFiles) {
-        formData.append("additionalFiles", extra);
+      setUploadStatusText("Mengunggah Foto Lokasi Utama ke Cloudinary...");
+      const primaryPhoto = await uploadPhotoToCloudinary(fotoFile!, {
+        judul: parsed.data!.judul,
+        roleLabel: "utama",
+        onProgress: (pct) => setUploadProgress(pct),
+      });
+
+      const extraPhotos = [];
+      for (let i = 0; i < extraPhotoFiles.length; i++) {
+        setUploadStatusText(
+          `Mengunggah foto tambahan (${i + 1}/${extraPhotoFiles.length})...`
+        );
+        const uploaded = await uploadPhotoToCloudinary(extraPhotoFiles[i], {
+          judul: parsed.data!.judul,
+          roleLabel: "tambahan",
+        });
+        extraPhotos.push(uploaded);
       }
 
+      setUploadStatusText("Menyimpan data & menerbitkan Nomor Register...");
       const res = await fetch("/api/proposals", {
         method: "POST",
-        body: formData,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          judul: parsed.data!.judul,
+          kategori: parsed.data!.kategori,
+          alamatLokasi: parsed.data!.alamatLokasi,
+          volumeSatuan: parsed.data!.volumeSatuan,
+          dimensi: parsed.data!.dimensi,
+          deskripsi: parsed.data!.deskripsi,
+          primaryPhoto,
+          extraPhotos,
+        }),
       });
 
       const data = await res.json();
       if (!res.ok) {
         showToast(data.error || "Gagal mengirim usulan.", "error");
-        setErrors({ form: data.error || "Gagal menyimpan berkas usulan." });
+        setErrors({ form: data.error || "Gagal menyimpan data usulan." });
         return;
       }
 
@@ -220,26 +208,32 @@ export function ProposalForm() {
       });
 
       showToast(
-        `Berkas berhasil dikirim & teregister dengan Nomor: ${nomorRegister}`,
+        `Usulan berhasil dikirim & teregister dengan Nomor: ${nomorRegister}`,
         "success"
       );
 
       setJudul("");
-      setLokasi("");
-      setEstimasiAnggaran("");
+      setAlamatLokasi("");
+      setVolumeSatuan("");
+      setDimensi("");
       setDeskripsi("");
-      setProposalFile(null);
       setFotoFile(null);
-      setExtraFiles([]);
-      if (proposalInputRef.current) proposalInputRef.current.value = "";
+      setExtraPhotoFiles([]);
       if (fotoInputRef.current) fotoInputRef.current.value = "";
       if (extraInputRef.current) extraInputRef.current.value = "";
 
       router.refresh();
-    } catch {
-      showToast("Terjadi gangguan jaringan saat mengunggah berkas.", "error");
+    } catch (error) {
+      const msg =
+        error instanceof Error
+          ? error.message
+          : "Terjadi gangguan saat mengunggah foto atau mengirim usulan.";
+      showToast(msg, "error");
+      setErrors({ form: msg });
     } finally {
       setSubmitting(false);
+      setUploadProgress(0);
+      setUploadStatusText("");
     }
   }
 
@@ -262,8 +256,8 @@ export function ProposalForm() {
                 </span>
               </div>
               <p className="text-xs text-slate-600 mt-0.5">
-                Usulan &ldquo;{submittedResult.judul}&rdquo; telah masuk ke
-                dashboard Kelurahan Sekanak Raya untuk diverifikasi.
+                Usulan &ldquo;{submittedResult.judul}&rdquo; telah masuk langsung
+                ke dashboard Kantor Kelurahan Sekanak Raya untuk diverifikasi.
               </p>
             </div>
           </div>
@@ -272,7 +266,7 @@ export function ProposalForm() {
             href="/portal"
             className="inline-flex items-center justify-center min-h-[42px] px-4 py-2.5 rounded-xl bg-gov-900 hover:bg-gov-800 text-white text-xs font-bold shrink-0 w-full sm:w-auto transition"
           >
-            Lihat Riwayat Berkas
+            Lihat Riwayat Usulan
           </Link>
         </div>
       )}
@@ -284,11 +278,10 @@ export function ProposalForm() {
           </div>
           <div>
             <h2 className="font-bold text-slate-900 text-base">
-              Formulir Kirim & Register Usulan Musrenbang
+              Formulir Kirim &amp; Register Usulan Musrenbang
             </h2>
             <p className="text-xs text-slate-500">
-              Lengkapi rincian usulan sesuai hasil musyawarah warga RT/RW
-              (mengacu Template Usulan Kelurahan Sekanak Raya)
+              Mengacu Template Daftar Usulan Musrenbang Kelurahan Sekanak Raya
             </p>
           </div>
         </div>
@@ -302,201 +295,225 @@ export function ProposalForm() {
 
           <Input
             id="judul"
-            label="Judul Permasalahan / Rencana Pembangunan *"
-            placeholder="Contoh: Semenisasi & Perbaikan Jalan Pelantar Gang Melati"
+            label="Permasalahan / Judul Usulan *"
+            placeholder="Contoh: Semenisasi & Perbaikan Pelantar Jalan Gang Melati"
             value={judul}
             onChange={(e) => setJudul(e.target.value)}
             error={errors.judul}
+            disabled={submitting}
             required
           />
 
+          <Select
+            id="kategori"
+            label="Kategori Pembangunan *"
+            value={kategori}
+            onChange={(e) => setKategori(e.target.value)}
+            error={errors.kategori}
+            disabled={submitting}
+            required
+          >
+            {PROPOSAL_CATEGORIES.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
+              </option>
+            ))}
+          </Select>
+
+          <Input
+            id="alamatLokasi"
+            label="Alamat Lengkap Lokasi Usulan *"
+            placeholder="Contoh: Gg. Melati RT.01 / RW.01 Kel. Sekanak Raya"
+            value={alamatLokasi}
+            onChange={(e) => setAlamatLokasi(e.target.value)}
+            hint="Cantumkan nama jalan, gang, atau titik lokasi RT/RW secara jelas."
+            error={errors.alamatLokasi}
+            disabled={submitting}
+            required
+          />
+
+          {/* Volume/Satuan dan Dimensi dipisahkan tepat di bawah Alamat */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Select
-              id="kategori"
-              label="Kategori Pembangunan *"
-              value={kategori}
-              onChange={(e) => setKategori(e.target.value)}
-              error={errors.kategori}
+            <Input
+              id="volumeSatuan"
+              label="Volume / Satuan *"
+              placeholder="Contoh: 140 Meter / 8 Titik / 1 Unit"
+              value={volumeSatuan}
+              onChange={(e) => setVolumeSatuan(e.target.value)}
+              error={errors.volumeSatuan}
+              disabled={submitting}
               required
-            >
-              {PROPOSAL_CATEGORIES.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </Select>
+            />
 
             <Input
-              id="estimasiAnggaran"
-              label="Estimasi Anggaran (Rp) *"
-              type="number"
-              min={100000}
-              step={50000}
-              placeholder="Contoh: 45000000"
-              value={estimasiAnggaran}
-              onChange={(e) => setEstimasiAnggaran(e.target.value)}
-              error={errors.estimasiAnggaran}
+              id="dimensi"
+              label="Dimensi Pekerjaan *"
+              placeholder="Contoh: Panjang 140m x Lebar 2.5m"
+              value={dimensi}
+              onChange={(e) => setDimensi(e.target.value)}
+              error={errors.dimensi}
+              disabled={submitting}
               required
             />
           </div>
 
-          <Input
-            id="lokasi"
-            label="Alamat Lokasi, Volume & Dimensi Pekerjaan *"
-            placeholder="Contoh: Gg. Melati RT.01 / RW.01 (Panjang 140m x Lebar 2.5m)"
-            value={lokasi}
-            onChange={(e) => setLokasi(e.target.value)}
-            hint="Cantumkan nama jalan/pelantar beserta estimasi volume/dimensi pekerjaan."
-            error={errors.lokasi}
-            required
-          />
-
-          {/* Area Wajib Dokumentasi */}
+          {/* Area Wajib Foto Lokasi dengan Instant Preview */}
           <div className="rounded-2xl border border-amber-300 bg-amber-50/40 p-4 sm:p-5 space-y-4">
             <div className="space-y-2">
               <div className="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-slate-900">
-                Unggah Berkas Proposal &amp; Foto Dokumentasi Lapangan (PENTING / WAJIB){" "}
+                Foto Lokasi Usulan (WAJIB){" "}
                 <span className="text-rose-600">*</span>
               </div>
 
               <div className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-100/80 border border-amber-300 text-amber-950 text-xs leading-relaxed">
                 <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                 <p>
-                  <strong>PENTING:</strong> Wajib melampirkan file usulan
-                  (Excel/PDF/Word) dan foto bukti kondisi lokasi lapangan agar
-                  usulan tidak dikembalikan (revisi) oleh pihak Kelurahan.
+                  <strong>PENTING:</strong> Wajib melampirkan minimal 1 foto
+                  kondisi lokasi lapangan secara jelas (JPG/PNG/WebP). Foto yang
+                  dipilih akan langsung tampil di bawah ini sebelum dikirim.
                 </p>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-800 mb-1.5">
-                  1. File Usulan / Proposal / RAB{" "}
-                  <span className="text-rose-600">*</span>
-                </label>
-                <label
-                  className={`flex flex-col items-center justify-center w-full min-h-[108px] p-4 border-2 border-dashed rounded-xl cursor-pointer transition ${
-                    errors.file
-                      ? "border-rose-400 bg-rose-50/70"
-                      : "border-slate-300 bg-white hover:bg-gov-50 hover:border-gov-700"
-                  }`}
-                >
-                  <div className="flex items-center gap-2 text-gov-800 font-semibold text-xs sm:text-sm text-center">
-                    <Paperclip className="w-4 h-4 shrink-0" />
-                    <span
-                      className={
-                        proposalFile
-                          ? "text-emerald-700 font-bold truncate max-w-[220px]"
-                          : ""
-                      }
-                    >
-                      {proposalFile
-                        ? proposalFile.name
-                        : "Pilih File Usulan (Wajib)"}
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-800 mb-1.5">
+                Foto Utama Kondisi Lokasi Lapangan{" "}
+                <span className="text-rose-600">*</span>
+              </label>
+
+              {primaryPreviewUrl && fotoFile ? (
+                <div className="rounded-2xl border-2 border-emerald-500/60 bg-white overflow-hidden shadow-sm">
+                  <div className="relative bg-slate-900/5">
+                    <img
+                      src={primaryPreviewUrl}
+                      alt={fotoFile.name}
+                      className="w-full max-h-64 object-contain mx-auto bg-slate-100"
+                    />
+                    <span className="absolute top-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-600 text-white text-[11px] font-bold shadow">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Foto Utama Siap Dikirim
                     </span>
                   </div>
-                  <span className="text-[11px] text-slate-500 mt-1 text-center">
-                    Format: Excel (XLS/XLSX), PDF, Word (DOC/DOCX), JPG/PNG (Maks. 5 MB)
-                  </span>
-                  <input
-                    ref={proposalInputRef}
-                    type="file"
-                    accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png"
-                    className="hidden"
-                    onChange={handleProposalFileChange}
-                  />
-                </label>
-                {errors.file && (
-                  <p className="text-xs text-rose-600 font-semibold mt-1.5">
-                    {errors.file}
-                  </p>
-                )}
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-800 mb-1.5">
-                  2. Foto Bukti Kondisi Lokasi Lapangan{" "}
-                  <span className="text-rose-600">*</span>
-                </label>
+                  <div className="p-3.5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 truncate max-w-[260px]">
+                        {fotoFile.name}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        Ukuran: {formatFileSize(fotoFile.size)} (akan
+                        dikompresi otomatis saat kirim)
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold cursor-pointer transition">
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Ganti Foto</span>
+                        <input
+                          ref={fotoInputRef}
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                          className="hidden"
+                          disabled={submitting}
+                          onChange={handleFotoFileChange}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={clearPrimaryFoto}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer disabled:opacity-40 transition"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Hapus</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
                 <label
-                  className={`flex flex-col items-center justify-center w-full min-h-[108px] p-4 border-2 border-dashed rounded-xl cursor-pointer transition ${
+                  className={`flex flex-col items-center justify-center w-full min-h-[118px] p-4 border-2 border-dashed rounded-xl cursor-pointer transition ${
                     errors.foto
                       ? "border-rose-400 bg-rose-50/70"
                       : "border-slate-300 bg-white hover:bg-emerald-50/60 hover:border-emerald-600"
                   }`}
                 >
                   <div className="flex items-center gap-2 text-slate-800 font-semibold text-xs sm:text-sm text-center">
-                    <ImageIcon className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span
-                      className={
-                        fotoFile
-                          ? "text-emerald-700 font-bold truncate max-w-[220px]"
-                          : ""
-                      }
-                    >
-                      {fotoFile
-                        ? fotoFile.name
-                        : "Unggah Foto Kondisi Lokasi (Wajib)"}
-                    </span>
+                    <ImageIcon className="w-5 h-5 text-emerald-600 shrink-0" />
+                    <span>Ambil / Pilih Foto Lokasi Usulan (Wajib)</span>
                   </div>
                   <span className="text-[11px] text-slate-500 mt-1 text-center">
-                    Format: JPG atau PNG (Maks. 5 MB)
+                    Format: JPG, PNG, atau WebP (Maks. 8 MB)
                   </span>
                   <input
                     ref={fotoInputRef}
                     type="file"
-                    accept=".jpg,.jpeg,.png"
+                    accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
                     className="hidden"
+                    disabled={submitting}
                     onChange={handleFotoFileChange}
                   />
                 </label>
-                {errors.foto && (
-                  <p className="text-xs text-rose-600 font-semibold mt-1.5">
-                    {errors.foto}
-                  </p>
-                )}
-              </div>
+              )}
+
+              {errors.foto && (
+                <p className="text-xs text-rose-600 font-semibold mt-1.5">
+                  {errors.foto}
+                </p>
+              )}
             </div>
 
-            {/* Lampiran Dokumentasi Tambahan (Multiple Files) */}
-            <div className="pt-2 border-t border-amber-200/80 space-y-2">
+            {/* Foto Tambahan Opsional dengan Thumbnail Preview Grid */}
+            <div className="pt-2 border-t border-amber-200/80 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold text-slate-700">
-                  Lampiran Pendukung Tambahan (Foto Tambahan / Berita Acara / RAB)
+                  Foto Sudut Lokasi Tambahan (Opsional, maks. 4 foto)
                 </span>
                 <label className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-xs font-bold text-gov-900 cursor-pointer transition">
                   <FilePlus2 className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Tambah File Pendukung</span>
+                  <span>Tambah Foto Lain</span>
                   <input
                     ref={extraInputRef}
                     type="file"
                     multiple
-                    accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png"
+                    accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
                     className="hidden"
-                    onChange={handleExtraFilesChange}
+                    disabled={submitting}
+                    onChange={handleExtraPhotosChange}
                   />
                 </label>
               </div>
 
-              {extraFiles.length > 0 && (
-                <div className="space-y-1.5">
-                  {extraFiles.map((file, idx) => (
+              {extraPhotoFiles.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {extraPhotoFiles.map((file, idx) => (
                     <div
                       key={`${file.name}-${idx}`}
-                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs"
+                      className="rounded-xl bg-white border border-slate-200 overflow-hidden shadow-xs"
                     >
-                      <span className="truncate font-medium text-slate-800">
-                        {file.name}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => removeExtraFile(idx)}
-                        className="text-rose-600 hover:text-rose-800 p-1 cursor-pointer shrink-0"
-                        aria-label={`Hapus ${file.name}`}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      <img
+                        src={extraPreviewUrls[idx]}
+                        alt={file.name}
+                        className="w-full h-32 object-cover bg-slate-100"
+                      />
+                      <div className="p-2.5 flex items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0">
+                          <div className="truncate font-semibold text-slate-800">
+                            {file.name}
+                          </div>
+                          <div className="text-[10px] text-slate-500">
+                            {formatFileSize(file.size)}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => removeExtraPhoto(idx)}
+                          className="text-rose-600 hover:bg-rose-50 p-1.5 rounded-lg cursor-pointer shrink-0 disabled:opacity-40"
+                          aria-label={`Hapus ${file.name}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -514,9 +531,10 @@ export function ProposalForm() {
             <textarea
               id="deskripsi"
               rows={3}
-              placeholder="Jelaskan kondisi eksisting di lapangan, jumlah warga terdampak, serta urgensi pembangunan..."
+              placeholder="Jelaskan kondisi eksisting di lapangan, jumlah KK/warga terdampak, serta alasan prioritas usulan..."
               value={deskripsi}
               onChange={(e) => setDeskripsi(e.target.value)}
+              disabled={submitting}
               required
               className={`w-full px-3.5 py-2.5 rounded-xl border text-sm bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 transition ${
                 errors.deskripsi
@@ -530,6 +548,21 @@ export function ProposalForm() {
               </p>
             )}
           </div>
+
+          {submitting && uploadStatusText && (
+            <div className="p-3.5 rounded-xl bg-gov-50 border border-gov-100 space-y-2">
+              <div className="flex items-center justify-between text-xs font-semibold text-gov-900">
+                <span>{uploadStatusText}</span>
+                {uploadProgress > 0 && <span>{uploadProgress}%</span>}
+              </div>
+              <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-emerald-600 transition-all duration-200"
+                  style={{ width: `${Math.max(15, uploadProgress)}%` }}
+                />
+              </div>
+            </div>
+          )}
 
           <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-3 pt-2 border-t border-slate-100">
             <Link
@@ -545,7 +578,7 @@ export function ProposalForm() {
               className="min-h-[42px] w-full sm:w-auto"
             >
               <Send className="w-4 h-4" />
-              <span>Kirim &amp; Register Berkas Sekarang</span>
+              <span>Kirim &amp; Register Usulan Sekarang</span>
             </Button>
           </div>
         </form>
