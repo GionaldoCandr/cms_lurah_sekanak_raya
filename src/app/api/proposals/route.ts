@@ -56,7 +56,6 @@ export async function POST(request: Request) {
       judul: formData.get("judul"),
       kategori: formData.get("kategori"),
       lokasi: formData.get("lokasi"),
-      estimasiAnggaran: formData.get("estimasiAnggaran"),
       deskripsi: formData.get("deskripsi"),
     };
 
@@ -71,30 +70,16 @@ export async function POST(request: Request) {
       );
     }
 
-    const proposalFile = formData.get("file");
-    if (!(proposalFile instanceof File) || proposalFile.size === 0) {
-      return NextResponse.json(
-        {
-          error:
-            "PENTING: Wajib melampirkan file usulan/proposal (Excel/PDF/Word/Gambar, maks. 5 MB).",
-        },
-        { status: 400 }
-      );
-    }
-
     const fotoFile = formData.get("foto");
     if (!(fotoFile instanceof File) || fotoFile.size === 0) {
       return NextResponse.json(
         {
           error:
-            "PENTING: Wajib melampirkan foto bukti kondisi lokasi lapangan (JPG/PNG, maks. 5 MB).",
+            "PENTING: Wajib melampirkan foto dokumentasi kondisi lokasi lapangan (JPG/PNG, maks. 5 MB).",
         },
         { status: 400 }
       );
     }
-
-    const storedProposal = await saveUploadedFile(proposalFile, "proposal", "proposal");
-    savedDiskPaths.push(storedProposal.filePath);
 
     const storedFoto = await saveUploadedFile(fotoFile, "foto", "image");
     savedDiskPaths.push(storedFoto.filePath);
@@ -103,7 +88,7 @@ export async function POST(request: Request) {
     const extraAttachments: AttachmentInput[] = [];
     for (const entry of extraEntries) {
       if (entry instanceof File && entry.size > 0) {
-        const storedExtra = await saveUploadedFile(entry, "pendukung", "proposal");
+        const storedExtra = await saveUploadedFile(entry, "foto", "image");
         savedDiskPaths.push(storedExtra.filePath);
         extraAttachments.push({
           kind: AttachmentKind.PENDUKUNG,
@@ -120,12 +105,7 @@ export async function POST(request: Request) {
       judul: parsed.data.judul,
       kategori: parsed.data.kategori,
       lokasi: parsed.data.lokasi,
-      estimasiAnggaran: parsed.data.estimasiAnggaran,
       deskripsi: parsed.data.deskripsi,
-      fileName: storedProposal.fileName,
-      filePath: storedProposal.filePath,
-      fileMimeType: storedProposal.fileMimeType,
-      fileSize: storedProposal.size,
       fotoName: storedFoto.fileName,
       fotoPath: storedFoto.filePath,
       fotoMimeType: storedFoto.fileMimeType,

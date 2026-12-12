@@ -5,13 +5,13 @@ import {
   ArrowRight,
   CheckCircle2,
   ClipboardCheck,
+  Clock,
   Files,
   Info,
   ShieldCheck,
-  Wallet,
 } from "lucide-react";
 import { getCurrentSession } from "@/lib/auth";
-import { formatRupiah, formatShortRupiah, formatTanggalIndonesia } from "@/lib/format";
+import { formatTanggalIndonesia } from "@/lib/format";
 import { getAdminMonitoringOverview } from "@/services/proposal.service";
 import { ExportButton } from "@/components/admin/ExportButton";
 import { MonitoringRtGrid } from "@/components/admin/MonitoringRtGrid";
@@ -41,7 +41,7 @@ export default async function AdminDashboardPage() {
           </h1>
           <p className="text-sm text-slate-500">
             Pantau partisipasi RT/RW secara real-time, verifikasi usulan masuk,
-            dan rekapitulasi anggaran pembangunan wilayah.
+            dan ekspor rekapitulasi usulan pembangunan wilayah.
           </p>
         </div>
 
@@ -104,17 +104,17 @@ export default async function AdminDashboardPage() {
         <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold uppercase tracking-wider text-amber-700">
-              Total Estimasi Anggaran
+              Menunggu Verifikasi
             </span>
             <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">
-              <Wallet className="w-5 h-5" />
+              <Clock className="w-5 h-5" />
             </div>
           </div>
-          <div className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-3">
-            {formatShortRupiah(stats.totalBudget)}
+          <div className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-3">
+            {stats.menungguCount}
           </div>
           <div className="text-xs text-slate-500 mt-1">
-            Akumulasi seluruh usulan masuk
+            {stats.revisiCount} berkas berstatus perlu revisi
           </div>
         </div>
       </div>
@@ -200,10 +200,10 @@ export default async function AdminDashboardPage() {
                     {item.judul}
                   </div>
                   <div className="text-xs text-slate-500">
-                    {item.kategori} •{" "}
                     <span className="font-semibold text-emerald-700">
-                      {formatRupiah(item.estimasiAnggaran)}
-                    </span>
+                      {item.kategori}
+                    </span>{" "}
+                    • {item.lokasi}
                   </div>
                 </div>
                 <Link

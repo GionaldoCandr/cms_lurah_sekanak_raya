@@ -11,7 +11,6 @@ import {
   MapPin,
 } from "lucide-react";
 import { getCurrentSession } from "@/lib/auth";
-import { formatShortRupiah } from "@/lib/format";
 import { getProposalsForUser } from "@/services/proposal.service";
 import { ProposalHistoryTable } from "@/components/portal/ProposalHistoryTable";
 
@@ -30,7 +29,6 @@ export default async function PortalDashboardPage() {
     judul: p.judul,
     kategori: p.kategori,
     lokasi: p.lokasi,
-    estimasiAnggaran: p.estimasiAnggaran,
     deskripsi: p.deskripsi,
     fileName: p.fileName,
     filePath: p.filePath,
@@ -59,7 +57,7 @@ export default async function PortalDashboardPage() {
 
   return (
     <div className="space-y-6 sm:space-y-7 fade-in">
-      {/* Banner Identitas RT/RW (Responsif Mobile-First) */}
+      {/* Banner Identitas RT/RW (Responsif Mobile-First, tanpa estimasi anggaran) */}
       <div className="bg-gradient-to-r from-gov-900 to-gov-800 rounded-2xl p-5 sm:p-7 text-white shadow-md flex flex-col items-start gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex items-start sm:items-center gap-4">
           <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white/10 border border-white/20 flex items-center justify-center shrink-0">
@@ -80,15 +78,7 @@ export default async function PortalDashboardPage() {
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 w-full lg:w-auto">
-          <div className="bg-gov-950/60 border border-white/15 rounded-xl px-4 py-2.5 w-full sm:w-auto text-left sm:text-right">
-            <div className="text-[11px] text-slate-300">
-              Total Estimasi Wilayah
-            </div>
-            <div className="text-lg font-extrabold text-amber-400">
-              {formatShortRupiah(summary.totalAnggaran)}
-            </div>
-          </div>
+        <div className="w-full lg:w-auto">
           <Link
             href="/portal/ajukan"
             className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full sm:w-auto px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold shadow-md transition"
@@ -99,7 +89,7 @@ export default async function PortalDashboardPage() {
         </div>
       </div>
 
-      {/* Ringkasan Status Usulan Wilayah (Responsif: 1 col HP, 2 col Tablet, 4 col Laptop) */}
+      {/* Ringkasan Status Usulan Wilayah */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
           <div className="flex items-center justify-between">

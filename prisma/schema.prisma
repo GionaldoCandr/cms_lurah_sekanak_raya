@@ -42,27 +42,26 @@ model User {
 }
 
 model Proposal {
-  id               String               @id @default(cuid())
-  nomorRegister    String               @unique
-  judul            String
-  kategori         String
-  lokasi           String
-  estimasiAnggaran Float
-  deskripsi        String
-  fileName         String
-  filePath         String
-  fileMimeType     String
-  fotoName         String?
-  fotoPath         String?
-  fotoMimeType     String?
-  status           ProposalStatus       @default(MENUNGGU_VERIFIKASI)
-  catatanAdmin     String?
-  revisedAt        DateTime?
-  userId           String
-  user             User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
-  attachments      ProposalAttachment[]
-  createdAt        DateTime             @default(now())
-  updatedAt        DateTime             @updatedAt
+  id            String               @id @default(cuid())
+  nomorRegister String               @unique
+  judul         String
+  kategori      String
+  lokasi        String
+  deskripsi     String
+  fileName      String
+  filePath      String
+  fileMimeType  String
+  fotoName      String?
+  fotoPath      String?
+  fotoMimeType  String?
+  status        ProposalStatus       @default(MENUNGGU_VERIFIKASI)
+  catatanAdmin  String?
+  revisedAt     DateTime?
+  userId        String
+  user          User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  attachments   ProposalAttachment[]
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
 
   @@index([userId])
   @@index([status])
@@ -73,7 +72,7 @@ model ProposalAttachment {
   id           String         @id @default(cuid())
   proposalId   String
   proposal     Proposal       @relation(fields: [proposalId], references: [id], onDelete: Cascade)
-  kind         AttachmentKind @default(PENDUKUNG)
+  kind         AttachmentKind @default(FOTO)
   fileName     String
   filePath     String
   fileMimeType String

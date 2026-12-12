@@ -107,10 +107,10 @@ export default function LoginPage() {
 
             <Input
               id="login-username"
-              label="Username (Contoh: RT.01 / admin)"
+              label="Username Akun (Admin / RT / RW)"
               type="text"
               autoComplete="username"
-              placeholder="Masukkan username wilayah atau admin..."
+              placeholder="Masukkan username yang diberikan Admin Kelurahan..."
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               required

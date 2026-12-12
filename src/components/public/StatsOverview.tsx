@@ -1,7 +1,6 @@
 import React from "react";
 import { BarChart3, Info } from "lucide-react";
 import type { PublicStatsSummary } from "@/services/proposal.service";
-import { formatShortRupiah } from "@/lib/format";
 
 interface StatsOverviewProps {
   stats: PublicStatsSummary;
@@ -57,19 +56,17 @@ export function StatsOverview({ stats }: StatsOverviewProps) {
           <span className="font-bold text-amber-300">{stats.menunggu} Berkas</span>
         </div>
         <div className="bg-gov-950/50 rounded-xl px-3.5 py-2.5 border border-white/10 flex items-center justify-between">
-          <span className="text-slate-300">Total Estimasi</span>
-          <span className="font-bold text-emerald-300">
-            {formatShortRupiah(stats.totalAnggaran)}
-          </span>
+          <span className="text-slate-300">Perlu Revisi</span>
+          <span className="font-bold text-rose-300">{stats.revisi} Berkas</span>
         </div>
       </div>
 
       <div className="bg-gov-950/50 rounded-xl p-4 border border-white/10 flex items-start gap-3">
         <Info className="w-5 h-5 text-amber-300 shrink-0 mt-0.5" />
         <p className="text-xs text-slate-200 leading-relaxed">
-          Bagi Ketua RT/RW wilayah Kelurahan Sekanak Raya yang baru menjabat atau
-          memerlukan pembaruan kata sandi, silakan hubungi Staf Operator Kantor
-          Lurah untuk reset akses akun wilayah.
+          Bagi Ketua RT/RW wilayah Kelurahan Sekanak Raya yang belum memiliki
+          akun atau memerlukan pembaruan kata sandi, silakan hubungi Admin
+          Kantor Lurah untuk pembuatan dan pengaturan akses akun wilayah.
         </p>
       </div>
     </div>

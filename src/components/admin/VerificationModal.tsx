@@ -4,7 +4,6 @@ import React, { useEffect, useState } from "react";
 import { CheckCircle2, FileText, Image as ImageIcon, ShieldCheck } from "lucide-react";
 import type { ProposalStatusType } from "@/lib/constants";
 import {
-  formatRupiah,
   formatTanggalIndonesia,
   getProposalFileHref,
 } from "@/lib/format";
@@ -21,7 +20,6 @@ export interface AdminProposalItem {
   judul: string;
   kategori: string;
   lokasi: string;
-  estimasiAnggaran: number;
   deskripsi: string;
   fileName: string;
   filePath: string;
@@ -106,12 +104,14 @@ export function VerificationModal({
       : [
           {
             id: "main",
-            kind: "PROPOSAL",
+            kind: "FOTO",
             fileName: proposal.fileName,
             filePath: proposal.filePath,
             fileMimeType: proposal.fileMimeType,
           },
-          ...(proposal.fotoPath && proposal.fotoName
+          ...(proposal.fotoPath &&
+          proposal.fotoName &&
+          proposal.fotoPath !== proposal.filePath
             ? [
                 {
                   id: "foto",
@@ -175,20 +175,12 @@ export function VerificationModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200/80">
             <div>
-              <div className="text-[11px] text-slate-500">Kategori</div>
+              <div className="text-[11px] text-slate-500">Kategori Pembangunan</div>
               <div className="font-semibold text-slate-800 text-xs mt-0.5">
                 {proposal.kategori}
               </div>
             </div>
             <div>
-              <div className="text-[11px] text-slate-500">
-                Estimasi Anggaran
-              </div>
-              <div className="font-bold text-emerald-700 text-xs mt-0.5">
-                {formatRupiah(proposal.estimasiAnggaran)}
-              </div>
-            </div>
-            <div className="sm:col-span-2">
               <div className="text-[11px] text-slate-500">Lokasi &amp; Dimensi</div>
               <div className="font-semibold text-slate-800 text-xs mt-0.5">
                 {proposal.lokasi}
@@ -203,25 +195,25 @@ export function VerificationModal({
             </p>
           </div>
 
-          {/* Seluruh Lampiran Berkas */}
+          {/* Seluruh Foto Dokumentasi */}
           <div className="space-y-2">
             <div className="text-xs font-bold text-slate-700">
-              Berkas Lampiran Proposal &amp; Dokumentasi ({attachmentList.length} File):
+              Foto Dokumentasi Kondisi Lapangan ({attachmentList.length} File):
             </div>
 
-            {attachmentList.map((att) => (
+            {attachmentList.map((att, idx) => (
               <div
                 key={att.id}
                 className="flex flex-col sm:flex-row sm:items-center justify-between p-2.5 rounded-xl border border-slate-200 bg-white gap-2"
               >
                 <div className="flex items-center gap-2 text-xs font-semibold text-gov-900 min-w-0">
-                  {att.kind === "FOTO" ? (
+                  {att.fileMimeType.startsWith("image/") || att.kind === "FOTO" ? (
                     <ImageIcon className="w-4 h-4 text-emerald-600 shrink-0" />
                   ) : (
                     <FileText className="w-4 h-4 text-rose-600 shrink-0" />
                   )}
-                  <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">
-                    {att.kind}
+                  <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+                    {idx === 0 ? "Foto Utama" : `Foto #${idx + 1}`}
                   </span>
                   <span className="truncate">{att.fileName}</span>
                 </div>
@@ -278,7 +270,7 @@ export function VerificationModal({
               <textarea
                 id="verif-catatan"
                 rows={3}
-                placeholder="Contoh: Berkas lengkap, masuk agenda prioritas Musrenbang Kelurahan 2026. / Mohon lampirkan foto titik nol lokasi."
+                placeholder="Contoh: Dokumentasi jelas, masuk agenda prioritas Musrenbang Kelurahan 2026. / Mohon unggah foto titik nol kondisi lapangan yang lebih jelas."
                 value={catatanAdmin}
                 onChange={(e) => setCatatanAdmin(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-gov-800/30 focus:border-gov-800"

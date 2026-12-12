@@ -14,13 +14,13 @@ const ALUR_STEPS = [
     step: "1",
     accent: "bg-gov-900 text-amber-400",
     title: "Login Akun RT / RW",
-    desc: "Masuk menggunakan username wilayah masing-masing (contoh: RT.01) dan kata sandi resmi yang diberikan Kantor Lurah Sekanak Raya.",
+    desc: "Masuk menggunakan username dan kata sandi wilayah yang dibuatkan oleh Admin Kantor Lurah Sekanak Raya.",
   },
   {
     step: "2",
     accent: "bg-gov-900 text-amber-400",
-    title: "Isi Form & Unggah File",
-    desc: "Lengkapi rencana pembangunan, lokasi & dimensi, perkiraan anggaran, serta unggah berkas proposal/RAB (PDF/DOCX/Gambar) maks. 5 MB.",
+    title: "Isi Form & Foto Dokumentasi",
+    desc: "Lengkapi judul usulan, kategori, lokasi & dimensi, serta unggah foto dokumentasi kondisi lapangan (jalan, rumah, atau saluran) maks. 5 MB.",
   },
   {
     step: "3",

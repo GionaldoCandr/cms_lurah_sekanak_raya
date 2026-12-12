@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { KeyRound, Phone, UserPlus } from "lucide-react";
+import { KeyRound, Phone, Trash2, UserPlus } from "lucide-react";
 import {
   createRtUserSchema,
   updateRtUserSchema,
@@ -48,6 +48,10 @@ export function RtAccountManager({ initialUsers }: RtAccountManagerProps) {
   const [editNewPassword, setEditNewPassword] = useState("");
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState("");
+
+  // Delete confirmation modal state
+  const [deletingUser, setDeletingUser] = useState<RtAccountRow | null>(null);
+  const [deleteLoading, setDeleteLoading] = useState(false);
 
   function openEditModal(user: RtAccountRow) {
     setEditingUser(user);
@@ -180,6 +184,32 @@ export function RtAccountManager({ initialUsers }: RtAccountManagerProps) {
     }
   }
 
+  async function handleDelete() {
+    if (!deletingUser) return;
+    setDeleteLoading(true);
+    try {
+      const res = await fetch(`/api/users/${deletingUser.id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Gagal menghapus akun RT/RW.", "error");
+        return;
+      }
+
+      setUsers((prev) => prev.filter((u) => u.id !== deletingUser.id));
+      showToast(
+        data.message || `Akun ${deletingUser.username} berhasil dihapus.`,
+        "success"
+      );
+      setDeletingUser(null);
+    } catch {
+      showToast("Terjadi gangguan jaringan saat menghapus akun.", "error");
+    } finally {
+      setDeleteLoading(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col items-start sm:flex-row sm:items-center justify-between gap-4">
@@ -225,7 +255,21 @@ export function RtAccountManager({ initialUsers }: RtAccountManagerProps) {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
-              {users.map((acc) => (
+              {users.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={6}
+                    className="py-10 px-4 text-center text-slate-500 text-sm"
+                  >
+                    Belum ada akun RT / RW yang terdaftar. Klik tombol{" "}
+                    <strong className="text-slate-700">
+                      &quot;Tambah Akun RT/RW Baru&quot;
+                    </strong>{" "}
+                    untuk membuat username &amp; password pengurus wilayah.
+                  </td>
+                </tr>
+              ) : (
+                users.map((acc) => (
                 <tr key={acc.id} className="hover:bg-slate-50/80 transition">
                   <td className="py-3.5 px-4 font-mono font-bold text-gov-900">
                     {acc.username}
@@ -261,17 +305,29 @@ export function RtAccountManager({ initialUsers }: RtAccountManagerProps) {
                     </div>
                   </td>
                   <td className="py-3.5 px-4 text-right">
-                    <button
-                      type="button"
-                      onClick={() => openEditModal(acc)}
-                      className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold transition cursor-pointer"
-                    >
-                      <KeyRound className="w-3.5 h-3.5" />
-                      <span>Ganti Pengurus / Reset Password</span>
-                    </button>
+                    <div className="inline-flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(acc)}
+                        className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold transition cursor-pointer"
+                      >
+                        <KeyRound className="w-3.5 h-3.5" />
+                        <span>Ganti Pengurus / Reset Password</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeletingUser(acc)}
+                        title={`Hapus akun ${acc.username}`}
+                        className="inline-flex items-center gap-1 min-h-[40px] px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Hapus</span>
+                      </button>
+                    </div>
                   </td>
                 </tr>
-              ))}
+                ))
+              )}
             </tbody>
           </table>
         </div>
@@ -445,6 +501,58 @@ export function RtAccountManager({ initialUsers }: RtAccountManagerProps) {
               </Button>
             </div>
           </form>
+        )}
+      </Modal>
+
+      {/* Modal Konfirmasi Hapus Akun */}
+      <Modal
+        open={Boolean(deletingUser)}
+        onClose={() => !deleteLoading && setDeletingUser(null)}
+        title="Hapus Akun RT / RW"
+        subtitle={
+          deletingUser
+            ? `${deletingUser.username} • ${deletingUser.wilayah}`
+            : undefined
+        }
+        icon={<Trash2 className="w-5 h-5 text-rose-400" />}
+        maxWidthClass="max-w-md"
+      >
+        {deletingUser && (
+          <div className="space-y-4 text-sm">
+            <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs leading-relaxed">
+              Apakah Anda yakin ingin menghapus akun{" "}
+              <strong>{deletingUser.username}</strong> ({deletingUser.namaKetua}
+              )? Akun ini tidak akan dapat login lagi ke sistem.
+              {deletingUser.proposalCount > 0 && (
+                <p className="mt-2 font-bold">
+                  Perhatian: Sebanyak {deletingUser.proposalCount} berkas usulan
+                  dan foto dokumentasi milik akun ini juga akan ikut terhapus
+                  permanen.
+                </p>
+              )}
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setDeletingUser(null)}
+                disabled={deleteLoading}
+                className="min-h-[42px] w-full sm:w-auto"
+              >
+                Batal
+              </Button>
+              <Button
+                type="button"
+                variant="danger"
+                loading={deleteLoading}
+                onClick={handleDelete}
+                className="min-h-[42px] w-full sm:w-auto"
+              >
+                Ya, Hapus Akun
+              </Button>
+            </div>
+          </div>
         )}
       </Modal>
     </div>

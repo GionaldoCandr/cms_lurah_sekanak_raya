@@ -49,7 +49,6 @@ export async function PATCH(
       judul: formData.get("judul"),
       kategori: formData.get("kategori"),
       lokasi: formData.get("lokasi"),
-      estimasiAnggaran: formData.get("estimasiAnggaran"),
       deskripsi: formData.get("deskripsi"),
     });
 
@@ -61,24 +60,6 @@ export async function PATCH(
         },
         { status: 400 }
       );
-    }
-
-    const replaceProposalEntry = formData.get("file");
-    let replaceFile: {
-      fileName: string;
-      filePath: string;
-      fileMimeType: string;
-      fileSize: number;
-    } | null = null;
-    if (replaceProposalEntry instanceof File && replaceProposalEntry.size > 0) {
-      const stored = await saveUploadedFile(replaceProposalEntry, "proposal", "proposal");
-      savedDiskPaths.push(stored.filePath);
-      replaceFile = {
-        fileName: stored.fileName,
-        filePath: stored.filePath,
-        fileMimeType: stored.fileMimeType,
-        fileSize: stored.size,
-      };
     }
 
     const replaceFotoEntry = formData.get("foto");
@@ -103,7 +84,7 @@ export async function PATCH(
     const additionalFiles: AttachmentInput[] = [];
     for (const entry of extraEntries) {
       if (entry instanceof File && entry.size > 0) {
-        const storedExtra = await saveUploadedFile(entry, "pendukung", "proposal");
+        const storedExtra = await saveUploadedFile(entry, "foto", "image");
         savedDiskPaths.push(storedExtra.filePath);
         additionalFiles.push({
           kind: AttachmentKind.PENDUKUNG,
@@ -134,9 +115,7 @@ export async function PATCH(
       judul: parsed.data.judul,
       kategori: parsed.data.kategori,
       lokasi: parsed.data.lokasi,
-      estimasiAnggaran: parsed.data.estimasiAnggaran,
       deskripsi: parsed.data.deskripsi,
-      replaceFile,
       replaceFoto,
       additionalFiles,
       removeAttachmentIds,

@@ -2,8 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, Clock, ExternalLink, Phone } from "lucide-react";
-import { formatShortRupiah } from "@/lib/format";
+import { CheckCircle2, Clock, ExternalLink, Phone, UserPlus } from "lucide-react";
 
 export interface RtParticipationItem {
   id: string;
@@ -15,7 +14,6 @@ export interface RtParticipationItem {
   hasSubmitted: boolean;
   proposalCount: number;
   acceptedCount: number;
-  totalBudget: number;
 }
 
 interface MonitoringRtGridProps {
@@ -74,8 +72,30 @@ export function MonitoringRtGrid({ items }: MonitoringRtGridProps) {
         </div>
       </div>
 
-      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {filtered.map((acc) => (
+      {items.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/80 p-8 text-center space-y-3">
+          <p className="text-sm font-semibold text-slate-700">
+            Belum ada akun RT / RW yang terdaftar di sistem.
+          </p>
+          <p className="text-xs text-slate-500 max-w-md mx-auto">
+            Silakan buat akun username dan kata sandi untuk masing-masing Ketua
+            RT/RW melalui menu Manajemen Akun RT/RW.
+          </p>
+          <Link
+            href="/admin/akun-rt"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gov-900 hover:bg-gov-800 text-white text-xs font-bold transition"
+          >
+            <UserPlus className="w-4 h-4 text-amber-400" />
+            <span>Buat Akun RT/RW Pertama</span>
+          </Link>
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="rounded-2xl border border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
+          Tidak ada akun RT/RW pada filter ini.
+        </div>
+      ) : (
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {filtered.map((acc) => (
           <div
             key={acc.id}
             className={`rounded-2xl p-5 border flex flex-col justify-between gap-4 transition ${
@@ -146,8 +166,7 @@ export function MonitoringRtGrid({ items }: MonitoringRtGridProps) {
                       Sudah Kirim ({acc.proposalCount} Berkas)
                     </span>
                     <div className="text-[11px] text-slate-500 mt-1">
-                      Diterima: {acc.acceptedCount} • Est.{" "}
-                      {formatShortRupiah(acc.totalBudget)}
+                      Diterima / Teregister: {acc.acceptedCount} Usulan
                     </div>
                   </div>
                   <Link
@@ -174,8 +193,9 @@ export function MonitoringRtGrid({ items }: MonitoringRtGridProps) {
               )}
             </div>
           </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

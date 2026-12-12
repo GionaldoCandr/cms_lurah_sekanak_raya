@@ -155,3 +155,43 @@ export async function updateRtAccount(id: string, input: UpdateRtUserInput) {
     },
   });
 }
+
+export async function deleteRtAccount(id: string) {
+  const target = await prisma.user.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      username: true,
+      role: true,
+      proposals: {
+        select: {
+          filePath: true,
+          fotoPath: true,
+          attachments: {
+            select: { filePath: true },
+          },
+        },
+      },
+    },
+  });
+
+  if (!target || target.role !== "RT_RW") {
+    throw new Error("Akun RT/RW tidak ditemukan.");
+  }
+
+  const storedPaths = new Set<string>();
+  for (const prop of target.proposals) {
+    if (prop.filePath) storedPaths.add(prop.filePath);
+    if (prop.fotoPath) storedPaths.add(prop.fotoPath);
+    for (const att of prop.attachments) {
+      if (att.filePath) storedPaths.add(att.filePath);
+    }
+  }
+
+  await prisma.user.delete({ where: { id } });
+
+  return {
+    username: target.username,
+    storedPaths: Array.from(storedPaths),
+  };
+}

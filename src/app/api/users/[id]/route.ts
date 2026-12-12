@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
+import { deleteStoredFile } from "@/lib/upload";
 import { updateRtUserSchema } from "@/lib/validations/user.schema";
-import { updateRtAccount } from "@/services/user.service";
+import { deleteRtAccount, updateRtAccount } from "@/services/user.service";
 
 export async function PATCH(
   request: Request,
@@ -35,6 +36,34 @@ export async function PATCH(
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "Gagal memperbarui akun RT/RW.";
+    const status = message.includes("tidak ditemukan") ? 404 : 500;
+    return NextResponse.json({ error: message }, { status });
+  }
+}
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const session = await requireSession(["ADMIN"]);
+  if (!session) {
+    return NextResponse.json(
+      { error: "Hanya Admin Kelurahan yang dapat menghapus akun RT/RW." },
+      { status: 403 }
+    );
+  }
+
+  try {
+    const { id } = await context.params;
+    const deleted = await deleteRtAccount(id);
+    await Promise.all(deleted.storedPaths.map((p) => deleteStoredFile(p)));
+
+    return NextResponse.json({
+      message: `Akun ${deleted.username} beserta berkas terkait berhasil dihapus.`,
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Gagal menghapus akun RT/RW.";
     const status = message.includes("tidak ditemukan") ? 404 : 500;
     return NextResponse.json({ error: message }, { status });
   }

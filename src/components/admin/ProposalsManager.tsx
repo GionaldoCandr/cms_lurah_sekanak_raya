@@ -3,7 +3,6 @@
 import React, { useMemo, useState } from "react";
 import { Eye, FileDown, Search, ShieldCheck } from "lucide-react";
 import {
-  formatRupiah,
   formatTanggalIndonesia,
   getProposalFileHref,
 } from "@/lib/format";
@@ -74,8 +73,8 @@ export function ProposalsManager({
             Daftar Usulan Musrenbang Masuk
           </h1>
           <p className="text-sm text-slate-500">
-            Periksa lampiran proposal dari pengurus RT/RW, tetapkan status
-            verifikasi, dan ekspor laporan rapat Musrenbang.
+            Periksa foto dokumentasi kondisi lapangan dari pengurus RT/RW,
+            tetapkan status verifikasi, dan ekspor laporan rapat Musrenbang.
           </p>
         </div>
 
@@ -136,7 +135,7 @@ export function ProposalsManager({
                 <th className="py-3.5 px-4">No. Register</th>
                 <th className="py-3.5 px-4">Pengusul (RT/RW)</th>
                 <th className="py-3.5 px-4">Rencana Pembangunan</th>
-                <th className="py-3.5 px-4">Lampiran Berkas</th>
+                <th className="py-3.5 px-4">Foto Dokumentasi</th>
                 <th className="py-3.5 px-4">Status Register</th>
                 <th className="py-3.5 px-4 text-right">Aksi</th>
               </tr>
@@ -188,11 +187,8 @@ export function ProposalsManager({
                       <div className="font-bold text-slate-900 leading-snug">
                         {item.judul}
                       </div>
-                      <div className="text-xs text-slate-500 mt-0.5">
-                        {item.kategori} •{" "}
-                        <strong className="text-emerald-700">
-                          {formatRupiah(item.estimasiAnggaran)}
-                        </strong>
+                      <div className="text-xs font-semibold text-emerald-700 mt-0.5">
+                        {item.kategori}
                       </div>
                       <div className="text-[11px] text-slate-500 mt-0.5 truncate">
                         Lokasi: {item.lokasi}
@@ -212,7 +208,7 @@ export function ProposalsManager({
                       </a>
                       {item.attachments.length > 1 && (
                         <div className="text-[11px] text-slate-500 font-medium">
-                          +{item.attachments.length - 1} foto/lampiran lain
+                          +{item.attachments.length - 1} foto tambahan
                         </div>
                       )}
                     </td>

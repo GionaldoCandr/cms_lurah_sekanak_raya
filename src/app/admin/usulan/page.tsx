@@ -31,7 +31,6 @@ export default async function AdminUsulanPage({
     judul: p.judul,
     kategori: p.kategori,
     lokasi: p.lokasi,
-    estimasiAnggaran: p.estimasiAnggaran,
     deskripsi: p.deskripsi,
     fileName: p.fileName,
     filePath: p.filePath,

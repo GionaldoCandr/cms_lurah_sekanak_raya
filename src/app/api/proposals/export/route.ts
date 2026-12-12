@@ -27,7 +27,11 @@ export async function GET(request: Request) {
     const wilayah = searchParams.get("wilayah") ?? undefined;
     const search = searchParams.get("search") ?? undefined;
 
-    const proposals = await listProposalsForAdmin({ search, status, wilayahUsername: wilayah });
+    const proposals = await listProposalsForAdmin({
+      search,
+      status,
+      wilayahUsername: wilayah,
+    });
 
     if (format === "xlsx") {
       const workbook = new ExcelJS.Workbook();
@@ -37,14 +41,30 @@ export async function GET(request: Request) {
       const sheet = workbook.addWorksheet("Usulan Musrenbang");
 
       sheet.mergeCells("A1:J1");
-      sheet.getCell("A1").value = "DAFTAR USULAN MUSRENBANG KELURAHAN SEKANAK RAYA";
-      sheet.getCell("A1").font = { bold: true, size: 14, color: { argb: "FF0F2942" } };
-      sheet.getCell("A1").alignment = { horizontal: "center", vertical: "middle" };
+      sheet.getCell("A1").value =
+        "DAFTAR USULAN MUSRENBANG KELURAHAN SEKANAK RAYA";
+      sheet.getCell("A1").font = {
+        bold: true,
+        size: 14,
+        color: { argb: "FF0F2942" },
+      };
+      sheet.getCell("A1").alignment = {
+        horizontal: "center",
+        vertical: "middle",
+      };
 
       sheet.mergeCells("A2:J2");
-      sheet.getCell("A2").value = "KECAMATAN BELAKANG PADANG — PEMERINTAH KOTA BATAM";
-      sheet.getCell("A2").font = { bold: true, size: 11, color: { argb: "FF163B5E" } };
-      sheet.getCell("A2").alignment = { horizontal: "center", vertical: "middle" };
+      sheet.getCell("A2").value =
+        "KECAMATAN BELAKANG PADANG — PEMERINTAH KOTA BATAM";
+      sheet.getCell("A2").font = {
+        bold: true,
+        size: 11,
+        color: { argb: "FF163B5E" },
+      };
+      sheet.getCell("A2").alignment = {
+        horizontal: "center",
+        vertical: "middle",
+      };
 
       sheet.addRow([]);
 
@@ -57,7 +77,7 @@ export async function GET(request: Request) {
         "Permasalahan / Judul Usulan",
         "Kategori",
         "Alamat / Lokasi & Dimensi",
-        "Estimasi Anggaran (Rp)",
+        "Foto Dokumentasi Lokasi",
         "Status & Catatan Admin",
       ]);
 
@@ -68,7 +88,11 @@ export async function GET(request: Request) {
           pattern: "solid",
           fgColor: { argb: "FF0F2942" },
         };
-        cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
+        cell.alignment = {
+          horizontal: "center",
+          vertical: "middle",
+          wrapText: true,
+        };
         cell.border = {
           top: { style: "thin" },
           left: { style: "thin" },
@@ -79,7 +103,11 @@ export async function GET(request: Request) {
 
       proposals.forEach((p, idx) => {
         const statusLabel = PROPOSAL_STATUS_META[p.status].label;
-        const statusText = p.catatanAdmin ? `${statusLabel} (${p.catatanAdmin})` : statusLabel;
+        const statusText = p.catatanAdmin
+          ? `${statusLabel} (${p.catatanAdmin})`
+          : statusLabel;
+        const fotoText = p.fotoName || p.fileName;
+
         const row = sheet.addRow([
           idx + 1,
           p.nomorRegister,
@@ -89,11 +117,10 @@ export async function GET(request: Request) {
           p.judul,
           p.kategori,
           p.lokasi,
-          p.estimasiAnggaran,
+          fotoText,
           statusText,
         ]);
 
-        row.getCell(9).numFmt = "#,##0";
         row.eachCell((cell) => {
           cell.alignment = { vertical: "top", wrapText: true };
           cell.border = {
@@ -114,7 +141,7 @@ export async function GET(request: Request) {
         { width: 38 },
         { width: 26 },
         { width: 32 },
-        { width: 20 },
+        { width: 28 },
         { width: 32 },
       ];
 
@@ -140,9 +167,8 @@ export async function GET(request: Request) {
       "Nama Ketua",
       "Permasalahan / Judul Usulan",
       "Kategori",
-      "Alamat / Lokasi & Volume",
-      "Estimasi Anggaran (Rp)",
-      "File Lampiran",
+      "Alamat / Lokasi & Dimensi",
+      "Foto Dokumentasi Lokasi",
       "Status",
       "Catatan Admin",
     ];
@@ -158,8 +184,7 @@ export async function GET(request: Request) {
         p.judul,
         p.kategori,
         p.lokasi,
-        p.estimasiAnggaran,
-        p.fileName,
+        p.fotoName || p.fileName,
         PROPOSAL_STATUS_META[p.status].label,
         p.catatanAdmin || "-",
       ]
@@ -167,7 +192,8 @@ export async function GET(request: Request) {
         .join(",")
     );
 
-    const csvBody = "\uFEFF" + [headers.map(escapeCsvCell).join(","), ...rows].join("\r\n");
+    const csvBody =
+      "\uFEFF" + [headers.map(escapeCsvCell).join(","), ...rows].join("\r\n");
 
     return new Response(csvBody, {
       status: 200,

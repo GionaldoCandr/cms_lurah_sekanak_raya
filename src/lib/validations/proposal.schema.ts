@@ -15,11 +15,6 @@ export const createProposalSchema = z.object({
     .trim()
     .min(5, "Lokasi & dimensi/volume pekerjaan minimal 5 karakter")
     .max(200, "Lokasi maksimal 200 karakter"),
-  estimasiAnggaran: z.coerce
-    .number({ invalid_type_error: "Estimasi anggaran harus berupa angka" })
-    .finite("Estimasi anggaran tidak valid")
-    .min(100_000, "Estimasi anggaran minimal Rp 100.000")
-    .max(50_000_000_000, "Estimasi anggaran melebihi batas wajar"),
   deskripsi: z
     .string()
     .trim()
